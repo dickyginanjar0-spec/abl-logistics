@@ -73,6 +73,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 .vf.ok .c{border-color:#22c55e}.vf.err .c{border-color:#ef4444}
 .vf .hint{position:absolute;inset:0;display:grid;place-items:center;color:#94a3b8;font-size:13px;text-align:center;padding:20px;pointer-events:none}
 .manual{display:flex;gap:8px;margin-top:12px}
+.manual[hidden]{display:none}
 .manual input{font-weight:800;letter-spacing:.5px}
 
 /* Hasil */
@@ -130,7 +131,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
         <label><span>Nama driver</span><input id="driverName" class="up" placeholder="IWAN" autocomplete="off"></label>
         <label><span>Nopol</span><input id="nopol" class="up" list="dlArmada" placeholder="L 8374 AE" autocomplete="off"></label>
         <label id="slotWrap"><span>Slot (khusus pickup)</span>
-          <select id="slotTime"><option value="">— pilih slot —</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select></label>
+          <select id="slotTime"><option value="">— pilih slot —</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select></label>
         <div id="truckWrap" class="grid two" hidden style="grid-column:1/-1">
           <label><span>Trip *</span><input id="trip" class="up" placeholder="195/21" autocomplete="off"></label>
           <label><span>Muat</span><input id="muat" class="up" list="dlMuat" placeholder="FULL FUSO" autocomplete="off"></label>
@@ -156,7 +157,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
         <button class="btn" id="camBtn" onclick="toggleCamera()">Aktifkan Kamera</button>
         <button class="btn sec" onclick="flipCamera()">Ganti Kamera</button>
       </div>
-      <div class="manual">
+      <div class="manual" id="manualBox" hidden>
         <input type="text" id="manualBarcode" class="up" placeholder="Atau ketik barcode…" autocomplete="off" enterkeyhint="send">
         <button class="btn" onclick="submitManual()">Kirim</button>
       </div>
@@ -257,7 +258,12 @@ async function loginOperator() {
   if (error) return toast('Login gagal: ' + error.message, 'err');
   masuk(email);
 }
+// Kolom ketik barcode hanya untuk akun admin, supaya semua paket tetap lewat kamera/monitor
+const ADMIN_EMAILS = ['admin@abl-logistics.app', 'dickyginanjar16@gmail.com'];
+let isAdmin = false;
 function masuk(email) {
+  isAdmin = ADMIN_EMAILS.includes(String(email || '').trim().toLowerCase());
+  $('manualBox').hidden = !isAdmin;
   $('loginCard').hidden = true; $('app').hidden = false;
   $('connText').textContent = 'Login: ' + email;
   loadLists();
@@ -284,7 +290,7 @@ function toggleCamera() {
   Html5Qrcode.getCameras().then(d => {
     if (!d || !d.length) return toast('Kamera tidak ditemukan', 'err');
     cams = d; camId = camId || d[d.length - 1].id; startCamera();
-  }).catch(() => toast('Izin kamera ditolak — pakai ketik manual', 'err'));
+  }).catch(() => toast(isAdmin ? 'Izin kamera ditolak — pakai ketik manual' : 'Izin kamera ditolak — izinkan kamera di pengaturan browser', 'err'));
 }
 function startCamera() {
   qr = new Html5Qrcode('qr-reader');
@@ -308,9 +314,11 @@ function onDecode(t) {
   lastCode = t; lastAt = now;
   kirim(t.trim().toUpperCase());
 }
+let viaManual = false;
 function submitManual() {
+  if (!isAdmin) { $('manualBarcode').value = ''; return toast('Ketik manual hanya untuk admin', 'err'); }
   const v = $('manualBarcode').value.trim().toUpperCase(); if (!v) return;
-  $('manualBarcode').value = ''; kirim(v);
+  $('manualBarcode').value = ''; viaManual = true; kirim(v);
 }
 $('manualBarcode').addEventListener('keydown', e => { if (e.key === 'Enter') submitManual(); });
 
@@ -319,6 +327,7 @@ $('manualBarcode').addEventListener('keydown', e => { if (e.key === 'Enter') sub
 // ============================================================
 let busy = false;
 async function kirim(barcode) {
+  const manual = viaManual; viaManual = false;
   if (busy) return; busy = true;
   try {
     const s = STEPS[step];
@@ -332,7 +341,7 @@ async function kirim(barcode) {
       driver: $('driverName').value.trim().toUpperCase() || null,
       nopol: $('nopol').value.trim().toUpperCase() || null,
       scanned_at: new Date().toISOString(),
-      device_info: navigator.userAgent.substring(0, 80)
+      device_info: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 66)
     };
     if (s.key === 'PICKUP') payload.slot_time = $('slotTime').value || null;
     if (s.key === 'SAILING_OUT') {
