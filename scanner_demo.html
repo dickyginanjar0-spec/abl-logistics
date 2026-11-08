@@ -433,7 +433,7 @@ async function buatLaporan() {
     for (const c of potong(codes, 150)) { const { data } = await sb.from('master_paket').select('barcode,lt_id,berat_kg').in('barcode', c); pk = pk.concat(data || []); }
     const ids = [...new Set(pk.map(p => p.lt_id).filter(Boolean))];
     let lts = [];
-    for (const c of potong(ids, 150)) { const { data } = await sb.from('master_lt').select('id,no_lt,no_stt,tujuan,expected_to').in('id', c); lts = lts.concat(data || []); }
+    for (const c of potong(ids, 150)) { const { data } = await sb.from('master_lt').select('id,no_lt,no_stt,tujuan,expected_to,sla_start').in('id', c); lts = lts.concat(data || []); }
     const per = {}; let kg = 0, tanpaLt = 0;
     pk.forEach(p => { const l = lts.find(x => x.id === p.lt_id); if (!l) { tanpaLt++; return; }
       const g = per[l.id] = per[l.id] || { l, to: 0, kg: 0 }; g.to++; g.kg += Number(p.berat_kg) || 0; kg += Number(p.berat_kg) || 0; });
@@ -451,16 +451,32 @@ async function buatLaporan() {
     const kgTxt = nf.format(Math.round(kg));
     const a = ['Berikut Data Keberangkatan Armada ' + jenis, rute, ddmmyy(tgl), '',
       'TRIP : ' + (trp || '-'), 'NOPOL : ' + nopol, 'DRIVER : ' + (drv || '-'), 'NO HP : ' + (hp || '-')];
-    const b = ['FILE KANTOR', ''];
-    grp.forEach((g, i) => {
-      const kurang = g.l.expected_to && g.to < g.l.expected_to ? ' (kurang ' + (g.l.expected_to - g.to) + ' TO)' : '';
-      b.push((i + 1) + '. ' + g.l.no_lt + (g.l.no_stt ? ' / STT ' + g.l.no_stt : '') + ' / ' + (g.l.tujuan || '-') + ' / ' + g.to + ' TO' + kurang);
-    });
+    // Urut tanggal pickup lalu STT; di samping LT: TO ter-scan Trucking / TO di master (seperti "Pickup 5/5 TO" di web app)
+    grp.sort((x, y) => String(x.l.sla_start || '').localeCompare(String(y.l.sla_start || '')) || String(x.l.no_stt || '').localeCompare(String(y.l.no_stt || '')));
+    const toTxt = g => g.to + (g.l.expected_to ? '/' + g.l.expected_to : '') + ' TO' + (g.l.expected_to && g.to < g.l.expected_to ? ' (kurang ' + (g.l.expected_to - g.to) + ')' : '');
+    const tglWib = v => { const d = new Date(v); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
+    const ltBaris = (g, i, pakaiTgl) => [(i + 1) + '. ' + g.l.no_lt + ' · ' + toTxt(g)].concat(g.l.no_stt ? ['    ' + g.l.no_stt] : [], pakaiTgl && g.l.sla_start ? ['    (' + tglWib(g.l.sla_start) + ')'] : []);
+    const b = ['FILE KANTOR', '', 'JKT'];
+    grp.forEach((g, i) => b.push(...ltBaris(g, i, false)));
     if (tanpaLt) b.push('* ' + tanpaLt + ' TO belum terdaftar di master');
     b.push('', 'NOPOL : ' + nopol, 'DRIVER : ' + (drv || '-'), 'NO HP : ' + (hp || '-'), 'BERANGKAT : ' + ddmmyy(tgl) + ' ' + jam,
       'MUAT : ' + (muat || '-'), 'TRIP : ' + (trp || '-'), 'TOTAL TO : ' + nf.format(codes.length), 'TOTAL KG : ' + kgTxt,
       'NO REK : ' + (rek || '-'), 'BANK/An : ' + ((bank || '-') + (an ? ' / ' + an : '')));
-    $('lapText').value = a.join('\n') + '\n\n\n' + b.join('\n');
+    // Halaman per hub Kepri (SPX ... HUB) dengan total TO & kg per hub
+    const hubOf = t => String(t || '').toUpperCase().replace(/\s+/g, ' ').trim().replace(/^TB\s+/, '').replace(/\s+(HUB|DC)$/, '').replace(/^BAATAM$/, 'BATAM');
+    const URUT = ['KARIMUN', 'MERAL', 'MERAL BARAT', 'KUNDUR', 'SINGKEP', 'SINGKEP 2', 'LINGGA'];
+    const byHub = {}; grp.forEach(g => { const h = hubOf(g.l.tujuan); if (h && h !== 'BATAM') (byHub[h] = byHub[h] || []).push(g); });
+    const BLN = ['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
+    const tglPanjang = tgl.slice(8, 10) + ' ' + BLN[Number(tgl.slice(5, 7)) - 1] + ' ' + tgl.slice(0, 4);
+    const kg3 = v => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(v);
+    const hubTxt = Object.keys(byHub).sort((x, y) => ((URUT.indexOf(x) + 1) || 99) - ((URUT.indexOf(y) + 1) || 99)).map(h => {
+      const gs = byHub[h], c = ['SPX ' + h + ' HUB', 'JKT', ''];
+      gs.forEach((g, i) => c.push(...ltBaris(g, i, true)));
+      c.push('', 'TANGGAL : ' + tglPanjang, 'TRIP : ' + (trp || '-'), 'TOTAL TO : ' + nf.format(gs.reduce((t, g) => t + g.to, 0)) + ' TO',
+        'TOTAL KG : ' + kg3(gs.reduce((t, g) => t + g.kg, 0)) + ' KG');
+      return c.join('\n');
+    });
+    $('lapText').value = a.join('\n') + '\n\n\n' + b.join('\n') + (hubTxt.length ? '\n\n\n' + hubTxt.join('\n\n\n') : '');
   } catch (e) { $('lapText').value = ''; toast('Gagal menyusun laporan: ' + (e.message || e), 'err'); }
 }
 async function salinLaporan() {
