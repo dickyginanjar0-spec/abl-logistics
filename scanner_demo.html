@@ -421,7 +421,7 @@ async function buatLaporan() {
   if (!nopol || !tgl) return toast('Isi Nopol dan tanggal dulu', 'err');
   $('lapText').value = 'Menyusun laporan…';
   try {
-    const d0 = new Date(tgl + 'T00:00:00'), d1 = new Date(d0.getTime() + 864e5);
+    const d0 = new Date(tgl + 'T00:00:00'), d1 = new Date(d0.getTime() + (trip ? 36 : 24) * 36e5); // dengan trip: ikut scan lewat tengah malam (s/d jam 12 siang besoknya)
     const { data: ev, error } = await sb.from('scan_events').select('*').eq('milestone', 'SCAN_OUT_TRUCK').eq('nopol', nopol)
       .gte('scanned_at', d0.toISOString()).lt('scanned_at', d1.toISOString()).order('scanned_at');
     if (error) throw error;
