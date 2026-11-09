@@ -339,7 +339,7 @@ async function kirim(barcode) {
     const payload = {
       barcode: barcode, milestone: s.key, milestone_order: ORDER[s.key], operator_id: operatorId,
       driver: $('driverName').value.trim().toUpperCase() || null,
-      nopol: $('nopol').value.trim().toUpperCase() || null,
+      nopol: normNp($('nopol').value) || null,
       scanned_at: new Date().toISOString(),
       device_info: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 66)
     };
@@ -416,16 +416,18 @@ function tglLokal(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).p
 const ddmmyy = s => s.split('-').reverse().join('/');
 const potong = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const modus = a => { const c = {}; let b = '', m = 0; a.filter(Boolean).forEach(x => { c[x] = (c[x] || 0) + 1; if (c[x] > m) { m = c[x]; b = x; } }); return b; };
+// "BH  8990 FT" / "bh.8990.ft" -> "BH 8990 FT"
+const normNp = v => String(v || '').toUpperCase().replace(/[.\-_]/g, ' ').replace(/\s+/g, ' ').trim();
 async function buatLaporan() {
-  const nopol = $('nopol').value.trim().toUpperCase(), trip = $('trip').value.trim().toUpperCase(), tgl = $('lapTgl').value;
+  const nopol = normNp($('nopol').value), trip = $('trip').value.trim().toUpperCase(), tgl = $('lapTgl').value;
   if (!nopol || !tgl) return toast('Isi Nopol dan tanggal dulu', 'err');
   $('lapText').value = 'Menyusun laporan…';
   try {
     const d0 = new Date(tgl + 'T00:00:00'), d1 = new Date(d0.getTime() + (trip ? 36 : 24) * 36e5); // dengan trip: ikut scan lewat tengah malam (s/d jam 12 siang besoknya)
-    const { data: ev, error } = await sb.from('scan_events').select('*').eq('milestone', 'SCAN_OUT_TRUCK').eq('nopol', nopol)
+    const { data: ev, error } = await sb.from('scan_events').select('*').eq('milestone', 'SCAN_OUT_TRUCK')
       .gte('scanned_at', d0.toISOString()).lt('scanned_at', d1.toISOString()).order('scanned_at');
     if (error) throw error;
-    let rows = ev || [];
+    let rows = (ev || []).filter(r => normNp(r.nopol) === nopol); // spasi ganda / titik di nopol tidak memecah laporan
     if (trip && rows.some(r => r.trip)) rows = rows.filter(r => !r.trip || String(r.trip).toUpperCase() === trip);
     if (!rows.length) { $('lapText').value = ''; return toast('Belum ada scan Trucking untuk nopol ini di tanggal itu', 'err'); }
     const codes = [...new Set(rows.map(r => r.barcode))];
