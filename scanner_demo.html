@@ -87,6 +87,30 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 .hist small{color:var(--mut)}
 .empty{color:var(--mut);font-size:13px;text-align:center;padding:8px}
 
+/* Hub tujuan sesi muat */
+.hubs{display:flex;flex-wrap:wrap;gap:8px}
+.hubs button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;cursor:pointer}
+.hubs button.on{border-color:var(--pri);background:var(--pri);color:#fff}
+.sesi{background:var(--navy);color:#fff;border-radius:12px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;line-height:1.5}
+.sesi b{color:#fdba74}
+.sesi.kosong{background:var(--badb);color:#7f1d1d}
+.kur{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;font-size:13px}
+.kur.full{border-color:#86efac;background:var(--okb)}
+.kur summary{cursor:pointer;font-weight:700;list-style:none}
+.kur summary::-webkit-details-marker{display:none}
+.kur .bc{font:12px/1.6 ui-monospace,monospace;color:var(--mut);margin-top:6px;word-break:break-all}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:800}
+.pill.bad{background:var(--badb);color:var(--bad)}.pill.ok{background:var(--okb);color:var(--ok)}
+.btn.bad{background:var(--bad)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+/* Alarm salah tujuan */
+.alarm{position:fixed;inset:0;z-index:200;background:#b91c1c;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:28px;animation:kedip .5s steps(2) 6}
+@keyframes kedip{50%{background:#7f1d1d}}
+.alarm h2{font-size:30px;margin:0 0 6px;font-weight:800;letter-spacing:.5px}
+.alarm .big{font-size:22px;font-weight:800;margin:14px 0 4px;background:#fff;color:#b91c1c;border-radius:12px;padding:8px 16px}
+.alarm p{margin:4px 0;font-size:15px;max-width:420px}
+.alarm button{margin-top:22px;background:#fff;color:#b91c1c;border:0;border-radius:14px;padding:14px 28px;font-weight:800;font-size:16px}
+
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 20px;border-radius:12px;font-weight:700;font-size:13px;z-index:99;box-shadow:var(--shadow);max-width:92vw}
 .toast.ok{background:var(--ok);color:#fff}.toast.err{background:var(--bad);color:#fff}
 </style>
@@ -125,13 +149,13 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 
     <!-- DATA -->
     <section class="card">
-      <h3>Data scan <small>tersimpan di HP ini</small></h3>
+      <h3>Data scan <button class="btn sec" style="padding:7px 12px;font-size:12px" onclick="sesiBaru()">↺ Sesi baru</button></h3>
       <div class="grid two">
         <label><span>Operator ID *</span><input id="operatorId" class="up" placeholder="OP-001" autocomplete="off"></label>
-        <label><span>Nama driver</span><input id="driverName" class="up" placeholder="IWAN" autocomplete="off"></label>
-        <label><span>Nopol</span><input id="nopol" class="up" list="dlArmada" placeholder="L 8374 AE" autocomplete="off"></label>
+        <label id="driverWrap"><span>Nama driver</span><input id="driverName" class="up" placeholder="IWAN" autocomplete="off"></label>
+        <label id="nopolWrap"><span>Nopol</span><input id="nopol" class="up" list="dlArmada" placeholder="L 8374 AE" autocomplete="off"></label>
         <label id="slotWrap"><span>Slot (khusus pickup)</span>
-          <select id="slotTime"><option value="">— pilih slot —</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select></label>
+          <select id="slotTime"><option value="">— pilih slot —</option><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option><option value="6">Slot 6</option><option value="7">Slot 7</option><option value="8">Slot 8</option><option value="9">Slot 9</option><option value="10">Slot 10</option></select></label>
         <div id="truckWrap" class="grid two" hidden style="grid-column:1/-1">
           <label><span>Trip *</span><input id="trip" class="up" placeholder="195/21" autocomplete="off"></label>
           <label><span>Muat</span><input id="muat" class="up" list="dlMuat" placeholder="FULL FUSO" autocomplete="off"></label>
@@ -145,9 +169,27 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
       <datalist id="dlArmada"></datalist><datalist id="dlMuat"><option value="FULL FUSO"><option value="HALF FUSO"><option value="FULL CDD"><option value="FULL CDDL"><option value="FULL WINGBOX"></datalist><datalist id="dlKapal"></datalist>
     </section>
 
+    <!-- SESI MUAT PER HUB (Sailing / Sandar / Tiba DC) -->
+    <section class="card" id="modeCard" hidden>
+      <h3>Cara scan <small id="modeInfo"></small></h3>
+      <div class="ms" style="grid-template-columns:1fr 1fr">
+        <button id="modeTO" onclick="setMode(false)"><i>▦</i>Per TO (karung)</button>
+        <button id="modeSJ" onclick="setMode(true)"><i>▤</i>Per Surat Jalan</button>
+      </div>
+    </section>
+
+    <section class="card" id="hubCard" hidden>
+      <h3>Muat untuk hub <small id="hubWajib">wajib dipilih</small></h3>
+      <div class="hubs" id="hubGrid"></div>
+      <label style="display:block;margin-top:12px"><span>Trip truk yang dimuat (untuk cek kurang scan, pisahkan koma)</span>
+        <input id="sesiTrip" class="up" placeholder="207/28, 208/29" autocomplete="off"></label>
+      <small style="display:block;color:var(--mut);margin-top:8px">TO yang tujuannya bukan hub terpilih akan ditolak & tercatat sebagai MISSROUTE.</small>
+    </section>
+
     <!-- KAMERA -->
     <section class="card">
       <h3>Scan barcode TO <small id="stepLabel" style="color:var(--pri-d);font-weight:800"></small></h3>
+      <div class="sesi" id="sesiInfo"></div>
       <div class="vf" id="vf">
         <div id="qr-reader"></div>
         <div class="hint" id="vfHint">Ketuk "Aktifkan Kamera" untuk mulai scan</div>
@@ -167,6 +209,13 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
     <section class="card" id="resCard" hidden>
       <h3>Hasil scan terakhir</h3>
       <div id="res"></div>
+    </section>
+
+    <!-- KURANG SCAN & TUTUP SESI -->
+    <section class="card" id="kurCard" hidden>
+      <h3>Cek kurang scan <small id="kurSum"></small></h3>
+      <div class="btns"><button class="btn sec" onclick="cekKurang()">Cek sekarang</button><button class="btn" id="tutupBtn" onclick="tutupSesi()">Tutup sesi</button></div>
+      <div id="kurList"><div class="empty">Pilih hub & isi trip truk, lalu ketuk Cek sekarang</div></div>
     </section>
 
     <!-- LAPORAN TRUK -->
@@ -214,11 +263,52 @@ const nf = new Intl.NumberFormat('id-ID');
 
 // Simpan isian di HP (kalau browser mengizinkan)
 const LS = { get(k) { try { return localStorage.getItem('ablscan_' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('ablscan_' + k, v); } catch (e) {} } };
-['operatorId', 'driverName', 'nopol', 'slotTime', 'namaKapal', 'trip', 'muat', 'driverHp', 'driverRek', 'driverBank', 'driverAn'].forEach(id => {
-  $(id).value = LS.get(id);
-  $(id).addEventListener('change', () => LS.set(id, $(id).value.trim().toUpperCase()));
+// Data kendaraan/sesi hanya bertahan 3 jam di HP. Lewat dari itu dikosongkan,
+// supaya nopol/driver/kapal/trip scan sebelumnya tidak terbawa ke truk berikutnya.
+const SESI_FIELDS = ['driverName', 'nopol', 'slotTime', 'namaKapal', 'trip', 'muat', 'driverHp', 'driverRek', 'driverBank', 'driverAn', 'sesiTrip'];
+const SESI_TTL = 3 * 3600e3;
+const sesiBasi = Date.now() - (Number(LS.get('sesiTs')) || 0) > SESI_TTL;
+['operatorId'].concat(SESI_FIELDS).forEach(id => {
+  $(id).value = (sesiBasi && id !== 'operatorId') ? '' : LS.get(id);
+  $(id).addEventListener('change', () => { LS.set(id, $(id).value.trim().toUpperCase()); LS.set('sesiTs', Date.now()); renderSesi(); });
 });
 step = Math.min(Math.max(Number(LS.get('step')) || 0, 0), STEPS.length - 1);
+
+// Hub tujuan yang sedang dimuat (Sailing/Sandar/Tiba DC). Disimpan per sesi.
+const HUBS = ['BATAM', 'KARIMUN', 'MERAL', 'MERAL BARAT', 'KUNDUR', 'SINGKEP', 'SINGKEP 2', 'LINGGA'];
+const HUB_STEPS = ['SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'];
+// Tahap asal untuk cek kurang scan bila trip truk tidak diisi
+const DARI = { SAILING_OUT: 'TRANSIT_IN', DOORING_IN: 'SAILING_OUT', SCAN_IN_BATAM: 'SCAN_OUT_TRUCK' };
+let hubSel = sesiBasi ? [] : LS.get('hubs').split('|').filter(h => HUBS.includes(h));
+const butuhHub = () => HUB_STEPS.includes(STEPS[step].key);
+function renderHubs() {
+  $('hubGrid').innerHTML = HUBS.map(h => `<button class="${hubSel.includes(h) ? 'on' : ''}" onclick="toggleHub('${h}')">${h}</button>`).join('');
+}
+function toggleHub(h) {
+  hubSel = hubSel.includes(h) ? hubSel.filter(x => x !== h) : hubSel.concat(h);
+  LS.set('hubs', hubSel.join('|')); LS.set('sesiTs', Date.now());
+  renderHubs(); renderSesi(); kurangBasi();
+}
+// Ringkasan sesi di atas kamera: operator selalu lihat data apa yang ikut tercatat
+function renderSesi() {
+  const k = STEPS[step].key, v = id => $(id).value.trim().toUpperCase(), p = [];
+  if (k === 'SCAN_OUT_TRUCK') p.push('Trip <b>' + esc(v('trip') || '—') + '</b>', 'Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>');
+  else if (k === 'PICKUP') p.push('Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>', 'Slot <b>' + esc(v('slotTime') || '—') + '</b>');
+  else if (k === 'SAILING_OUT') p.push('Kapal <b>' + esc(v('namaKapal') || '—') + '</b>');
+  else p.push('Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>');
+  if (butuhHub()) p.push('Hub <b>' + esc(hubSel.join(' + ') || 'BELUM DIPILIH') + '</b>');
+  if (modeSJ()) p.unshift('<b>SCAN SURAT JALAN</b>');
+  $('sesiInfo').innerHTML = p.join(' · ') || 'Tahap ' + esc(STEPS[step].label);
+  $('sesiInfo').className = 'sesi' + (butuhHub() && !hubSel.length ? ' kosong' : '');
+}
+function sesiBaru() {
+  if (!confirm('Mulai sesi baru? Nopol, driver, kapal, trip & hub dikosongkan (Operator ID tetap).')) return;
+  SESI_FIELDS.forEach(id => { $(id).value = ''; LS.set(id, ''); });
+  hubSel = []; LS.set('hubs', ''); LS.set('sesiTs', Date.now());
+  hist = []; renderHist(); $('resCard').hidden = true;
+  $('kurList').innerHTML = '<div class="empty">Pilih hub & isi trip truk, lalu ketuk Cek sekarang</div>'; $('kurSum').textContent = '';
+  renderHubs(); renderSesi(); toast('Sesi baru dimulai');
+}
 
 setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString('id-ID'); }, 1000);
 
@@ -236,7 +326,22 @@ function renderSteps() {
   const tr = STEPS[step].key === 'SCAN_OUT_TRUCK';
   $('truckWrap').hidden = !tr; $('lapCard').hidden = !tr;
   if (tr && !$('lapTgl').value) $('lapTgl').value = tglLokal(new Date());
+  // Sailing: nopol/driver truk tidak relevan & dulu sering terbawa dari scan sebelumnya
+  const noTruk = STEPS[step].key === 'SAILING_OUT';
+  $('driverWrap').hidden = noTruk; $('nopolWrap').hidden = noTruk;
+  const bisaSJ = SJ_STEPS.includes(STEPS[step].key);
+  $('modeCard').hidden = !bisaSJ;
+  $('modeTO').className = modeSJ() ? '' : 'on'; $('modeSJ').className = modeSJ() ? 'on' : '';
+  $('modeInfo').textContent = modeSJ() ? 'scan QR di surat jalan' : 'scan barcode tiap TO';
+  $('hubCard').hidden = !(butuhHub() || modeSJ()); $('kurCard').hidden = !(butuhHub() || modeSJ());
+  $('hubWajib').textContent = butuhHub() ? 'wajib dipilih' : 'opsional';
+  renderHubs(); renderSesi(); kurangBasi();
 }
+// Mode scan per Surat Jalan: 1 QR SJ = semua TO di LT itu tercatat di tahap ini
+const SJ_STEPS = ['TRANSIT_IN', 'SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'];
+let sjMode = LS.get('modeSJ') === '1';
+const modeSJ = () => sjMode && SJ_STEPS.includes(STEPS[step].key);
+function setMode(v) { sjMode = v; LS.set('modeSJ', v ? '1' : ''); renderSteps(); }
 function setStep(i) { step = i; LS.set('step', i); renderSteps(); }
 
 // ============================================================
@@ -309,6 +414,7 @@ function flipCamera() {
 }
 let lastCode = null, lastAt = 0;
 function onDecode(t) {
+  if (alarmOn) return;
   const now = Date.now();
   if (t === lastCode && now - lastAt < 3000) return;
   lastCode = t; lastAt = now;
@@ -335,6 +441,7 @@ async function kirim(barcode) {
     if (!operatorId) { gagal(barcode, 'Isi Operator ID dulu'); $('operatorId').focus(); return; }
     const { data: ses } = await sb.auth.getSession();
     if (!ses || !ses.session) { gagal(barcode, 'Sesi login habis, login ulang'); $('app').hidden = true; $('loginCard').hidden = false; return; }
+    if (modeSJ()) return await kirimSJ(barcode, operatorId, manual);
 
     const payload = {
       barcode: barcode, milestone: s.key, milestone_order: ORDER[s.key], operator_id: operatorId,
@@ -356,8 +463,24 @@ async function kirim(barcode) {
       if (!payload.nopol) { gagal(barcode, 'Isi Nopol dulu untuk tahap Trucking'); $('nopol').focus(); return; }
     }
     if (pos) { payload.lat = pos.latitude; payload.lng = pos.longitude; }
+    if (s.key === 'SAILING_OUT') { payload.nopol = null; payload.driver = null; }
+
+    // Cek salah tujuan sebelum simpan (Sailing / Sandar / Tiba DC)
+    if (butuhHub()) {
+      if (!hubSel.length) { gagal(barcode, 'Pilih hub yang sedang dimuat dulu'); $('hubCard').scrollIntoView({ behavior: 'smooth' }); return; }
+      payload.tujuan_scan = hubSel.slice();
+      try {
+        const { data: ck, error: ce } = await sb.rpc('cek_tujuan', { p_barcode: barcode, p_hubs: hubSel, p_milestone: s.key,
+          p_operator: operatorId, p_kapal: payload.kapal || null, p_nopol: payload.nopol || null });
+        if (!ce && ck && ck.status === 'MISSROUTE') { alarmMissroute(barcode, ck.no_lt, ck.tujuan); return; }
+      } catch (e) { /* RPC gagal: trigger database tetap menahan salah tujuan */ }
+    }
 
     let { error } = await sb.from('scan_events').insert(payload);
+    if (error && /MISSROUTE/i.test(error.message)) {
+      const m = error.message.match(/\(LT ([^)]+)\) tujuan (.+?), bukan/);
+      alarmMissroute(barcode, m && m[1], m && m[2]); return;
+    }
     // Database lama belum punya kolom trip/muat: kirim ulang tanpa kolom itu
     if (error && /column .*(trip|muat)/i.test(error.message)) {
       delete payload.trip; delete payload.muat;
@@ -371,6 +494,7 @@ async function kirim(barcode) {
     const info = await ltInfo(barcode, s.key);
     tampil('ok', barcode, info, s.label);
     hist.unshift({ code: barcode, lt: info && info.no_lt, step: s.label, t: new Date() }); renderHist();
+    if (butuhHub()) kurangNanti();
   } catch (e) { gagal(barcode, e.message || String(e)); }
   finally { busy = false; }
 }
@@ -486,6 +610,133 @@ async function salinLaporan() {
   try { await navigator.clipboard.writeText(t); toast('Laporan disalin — tempel di grup WA'); }
   catch (e) { $('lapText').select(); document.execCommand('copy'); toast('Laporan disalin'); }
 }
+
+// ============================================================
+// SCAN PER SURAT JALAN
+// ============================================================
+// QR surat jalan berisi no LT (kadang di dalam teks/URL) -> ambil pola LT…
+const ambilLT = t => { const m = String(t || '').toUpperCase().match(/LT[0-9A-Z]{9,14}/); return m ? m[0] : null; };
+async function kirimSJ(raw, operatorId, manual) {
+  const s = STEPS[step], lt = ambilLT(raw);
+  if (!lt) return gagal(raw, 'Ini bukan QR surat jalan (tidak ada nomor LT). Mode sekarang: Per Surat Jalan.');
+  if (butuhHub() && !hubSel.length) { gagal(lt, 'Pilih hub yang sedang dimuat dulu'); $('hubCard').scrollIntoView({ behavior: 'smooth' }); return; }
+  const kapal = s.key === 'SAILING_OUT' ? ($('namaKapal').value.trim().toUpperCase() || null) : null;
+  if (s.key === 'SAILING_OUT' && !kapal) { gagal(lt, 'Isi nama kapal dulu untuk tahap Sailing'); $('namaKapal').focus(); return; }
+  const truk = s.key !== 'SAILING_OUT';
+  const { data: r, error } = await sb.rpc('scan_lt', {
+    p_no_lt: lt, p_milestone: s.key, p_operator: operatorId, p_hubs: hubSel.length ? hubSel : null, p_kapal: kapal,
+    p_nopol: truk ? (normNp($('nopol').value) || null) : null, p_driver: truk ? ($('driverName').value.trim().toUpperCase() || null) : null,
+    p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null,
+    p_device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) });
+  if (error) return gagal(lt, error.message);
+  if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(lt, 'Surat jalan ' + lt + ' belum ada di master — upload SJ dulu / cek ke admin');
+  if (r.status === 'MISSROUTE') return alarmMissroute(lt, r.no_lt, r.tujuan, true);
+  const sudah = r.status === 'SUDAH';
+  beep(!sudah); flash(sudah ? 'err' : 'ok');
+  $('resCard').hidden = false; $('res').className = 'res ' + (sudah ? 'warn' : 'ok');
+  $('res').innerHTML = `<b class="code">${esc(r.no_lt)}</b>${sudah ? '⚠ Surat jalan ini sudah pernah discan di tahap ini' : '✓ Tersimpan · ' + esc(s.label)}
+    <div style="margin-top:6px">${esc(r.tujuan || '-')} · <b>${nf.format(r.total_to)} TO</b>${r.baru ? ` · ${nf.format(r.baru)} TO baru dicatat` : ''}${r.sudah && r.baru ? ` · ${nf.format(r.sudah)} TO sudah lebih dulu` : ''}</div>`;
+  hist.unshift({ code: r.no_lt, lt: (r.tujuan || '') + ' · ' + r.total_to + ' TO' + (sudah ? ' (ulang)' : ''), step: s.label + ' · SJ', t: new Date() }); renderHist();
+  kurangNanti();
+}
+
+// ============================================================
+// ALARM SALAH TUJUAN (MISSROUTE)
+// ============================================================
+let alarmOn = false;
+function alarmMissroute(code, lt, tujuan, sj) {
+  alarmOn = true;
+  tampil('bad', code, 'SALAH TUJUAN — ' + (sj ? 'surat jalan' : 'TO') + ' ini milik ' + (tujuan || '?') + (lt ? ' (' + lt + ')' : '') + ', bukan ' + hubSel.join(' / ') + '. Tidak disimpan.');
+  hist.unshift({ code, lt: '⛔ MISSROUTE → ' + (tujuan || '?'), step: STEPS[step].label, t: new Date() }); renderHist();
+  // Bunyi panjang + getar berulang
+  try {
+    const c = new (window.AudioContext || window.webkitAudioContext)();
+    [0, .35, .7, 1.05].forEach(d => { const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.connect(g); g.connect(c.destination);
+      o.frequency.setValueAtTime(220, c.currentTime + d); g.gain.setValueAtTime(.35, c.currentTime + d); g.gain.exponentialRampToValueAtTime(.01, c.currentTime + d + .3);
+      o.start(c.currentTime + d); o.stop(c.currentTime + d + .3); });
+  } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); } catch (e) {}
+  const el = document.createElement('div'); el.className = 'alarm';
+  el.innerHTML = `<h2>⛔ SALAH TUJUAN</h2><p>Barang ini <b>JANGAN</b> dimuat ke ${esc(hubSel.join(' / '))}</p>
+    <div class="big">${esc(tujuan || 'TIDAK DIKETAHUI')}</div><p>${esc(code)}${lt ? '<br>' + esc(lt) : ''}</p>
+    <p style="opacity:.85">${sj ? 'Barang surat jalan ini jangan dimuat. ' : ''}Pisahkan karung ini, perbaiki tulisan/lakban hub tujuannya, lalu lapor ke admin. Kejadian ini sudah tercatat.</p>
+    <button>Sudah dipisahkan</button>`;
+  el.querySelector('button').onclick = () => { el.remove(); alarmOn = false; };
+  document.body.appendChild(el);
+}
+
+// ============================================================
+// CEK KURANG SCAN & TUTUP SESI
+// ============================================================
+let kurTotal = null, kurTimer = null;
+function kurangBasi() { kurTotal = null; $('kurSum').textContent = ''; }
+function kurangNanti() { kurangBasi(); clearTimeout(kurTimer); kurTimer = setTimeout(() => { if ($('sesiTrip').value.trim()) cekKurang(true); }, 1500); }
+async function cekKurang(diam) {
+  const s = STEPS[step], trips = $('sesiTrip').value.split(',').map(t => t.trim().toUpperCase()).filter(Boolean);
+  if (modeSJ()) return cekSJ(s, trips, diam);
+  if (!hubSel.length) { if (!diam) toast('Pilih hub dulu', 'err'); return null; }
+  if (!trips.length) { if (!diam) { toast('Isi trip truk yang dimuat', 'err'); $('sesiTrip').focus(); } return null; }
+  if (!diam) $('kurList').innerHTML = '<div class="empty">Mengecek…</div>';
+  try {
+    let rows = [];
+    for (const t of trips) {
+      const { data, error } = await sb.rpc('kurang_scan', { p_milestone: s.key, p_dari: 'SCAN_OUT_TRUCK', p_hubs: hubSel, p_trip: t });
+      if (error) throw error;
+      rows = rows.concat((data || []).map(r => Object.assign(r, { trip: t })));
+    }
+    const per = {};
+    rows.forEach(r => { const g = per[r.no_lt] = per[r.no_lt] || { lt: r.no_lt, tujuan: r.tujuan, trip: r.trip, total: r.total_to_lt, terscan: r.terscan_lt, bc: [] }; g.bc.push(r.barcode); });
+    const grp = Object.values(per).sort((a, b) => String(a.tujuan).localeCompare(String(b.tujuan)) || a.lt.localeCompare(b.lt));
+    kurTotal = rows.length;
+    $('kurSum').innerHTML = kurTotal ? `<span class="pill bad">kurang ${nf.format(kurTotal)} TO · ${grp.length} LT</span>` : '<span class="pill ok">lengkap ✓</span>';
+    $('kurList').innerHTML = kurTotal ? grp.map(g => `<details class="kur"><summary>${esc(g.tujuan)} · ${esc(g.lt)}<br>
+        <small>${nf.format(g.terscan)}/${nf.format(g.total)} TO ter-scan · <b style="color:var(--bad)">kurang ${nf.format(g.bc.length)}</b> · trip ${esc(g.trip)}</small></summary>
+        <div class="bc">${g.bc.map(esc).join('<br>')}</div></details>`).join('')
+      : `<div class="kur full">Semua TO trip ${esc(trips.join(', '))} untuk ${esc(hubSel.join(' + '))} sudah ter-scan ${esc(s.label.toLowerCase())}.</div>`;
+    return kurTotal;
+  } catch (e) { if (!diam) { $('kurList').innerHTML = ''; toast('Gagal cek: ' + (e.message || e), 'err'); } return null; }
+}
+// Mode surat jalan: daftar LT di trip ini, mana yang sudah / belum discan di tahap ini
+async function cekSJ(s, trips, diam) {
+  if (butuhHub() && !hubSel.length) { if (!diam) toast('Pilih hub dulu', 'err'); return null; }
+  if (!trips.length) { if (!diam) { toast('Isi trip truk', 'err'); $('sesiTrip').focus(); } return null; }
+  if (!diam) $('kurList').innerHTML = '<div class="empty">Mengecek…</div>';
+  try {
+    let rows = [];
+    for (const t of trips) {
+      const { data, error } = await sb.rpc('lt_trip_status', { p_trip: t, p_milestone: s.key });
+      if (error) throw error;
+      rows = rows.concat((data || []).map(r => Object.assign(r, { trip: t })));
+    }
+    if (hubSel.length) rows = rows.filter(r => hubSel.includes(r.tujuan));
+    if (!rows.length) { $('kurList').innerHTML = '<div class="empty">Tidak ada LT untuk trip/hub ini — cek penulisan trip</div>'; kurTotal = null; return null; }
+    const belum = rows.filter(r => Number(r.terscan) < Number(r.total_to));
+    kurTotal = belum.length;
+    $('kurSum').innerHTML = kurTotal ? `<span class="pill bad">${kurTotal} SJ belum · dari ${rows.length}</span>` : `<span class="pill ok">${rows.length} SJ lengkap ✓</span>`;
+    $('kurList').innerHTML = rows.map(r => { const ok = Number(r.terscan) >= Number(r.total_to);
+      return `<div class="kur${ok ? ' full' : ''}">${ok ? '✓' : '✗'} <b>${esc(r.no_lt)}</b> · ${esc(r.tujuan)}<br>
+        <small>${nf.format(r.terscan)}/${nf.format(r.total_to)} TO · trip ${esc(r.trip)}${ok ? '' : ' · <b style="color:var(--bad)">belum discan</b>'}</small></div>`; }).join('');
+    return kurTotal;
+  } catch (e) { if (!diam) { $('kurList').innerHTML = ''; toast('Gagal cek: ' + (e.message || e), 'err'); } return null; }
+}
+async function tutupSesi() {
+  const n = await cekKurang();
+  if (n === null) return;
+  const sat = modeSJ() ? ' SJ' : ' TO';
+  if (n > 0) {
+    if (!isAdmin) { beep(false); return toast('Belum bisa tutup sesi: masih kurang ' + n + sat + '. Cari & scan dulu, atau hubungi admin.', 'err'); }
+    const alasan = prompt('Masih kurang ' + n + sat + '. Tutup paksa sebagai admin? Tulis alasannya:');
+    if (!alasan || !alasan.trim()) return;
+    hist.unshift({ code: 'TUTUP PAKSA · kurang ' + n + sat, lt: alasan.trim(), step: STEPS[step].label, t: new Date() }); renderHist();
+  }
+  const ring = STEPS[step].label + ' · ' + hubSel.join(' + ') + ' · trip ' + $('sesiTrip').value.trim().toUpperCase() + (n ? ' · kurang ' + n + sat + ' (ditutup admin)' : ' · lengkap');
+  toast('Sesi ditutup: ' + ring);
+  hubSel = []; LS.set('hubs', ''); $('sesiTrip').value = ''; LS.set('sesiTrip', '');
+  if (STEPS[step].key === 'SAILING_OUT') { $('namaKapal').value = ''; LS.set('namaKapal', ''); }
+  renderHubs(); renderSesi(); kurangBasi();
+  $('kurList').innerHTML = '<div class="kur full">✓ ' + esc(ring) + '</div>';
+}
+$('sesiTrip').addEventListener('change', kurangBasi);
 
 // ============================================================
 // UTIL
