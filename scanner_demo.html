@@ -132,8 +132,10 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 
   <!-- LOGIN -->
   <section class="card" id="loginCard" hidden>
-    <h3>Login Operator <small>akun scanner</small></h3>
-    <div class="grid">
+    <h3>Buka scanner dari web app</h3>
+    <p style="margin:0 0 12px;color:var(--mut)">Login scanner sekarang memakai akun web app ABL Monitoring Center. Buka web app, login dengan User ID & PIN, lalu ketuk menu <b>Scan Paket</b>. Scanner akan terbuka dan langsung masuk sesuai akunmu.</p>
+    <button class="btn full" onclick="kembali()">← Kembali ke web app</button>
+    <div class="grid" hidden>
       <label><span>Email</span><input type="email" id="loginEmail" placeholder="nama@abl.com" autocomplete="username"></label>
       <label><span>Password</span><input type="password" id="loginPassword" placeholder="••••••••" autocomplete="current-password"></label>
       <button class="btn full" onclick="loginOperator()">Login</button>
@@ -363,6 +365,17 @@ async function init() {
   try {
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     $('connDot').className = 'dot on';
+    // Tiket dari web app (#masuk=...): login otomatis, lalu tiket dihapus dari alamat
+    const m = location.hash.match(/masuk=([A-Za-z0-9_\-=]+)/);
+    if (m) {
+      history.replaceState(null, '', location.pathname + location.search);
+      try {
+        const t = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+        await sb.auth.signOut().catch(() => {});
+        const { error } = await sb.auth.signInWithPassword({ email: t.e, password: t.p });
+        if (error) throw error;
+      } catch (e) { toast('Tiket scanner tidak valid / kedaluwarsa. Buka ulang dari web app.', 'err'); }
+    }
     const { data } = await sb.auth.getSession();
     if (data && data.session) masuk(data.session.user.email); else { $('connText').textContent = 'Terhubung · belum login'; $('loginCard').hidden = false; }
   } catch (e) { $('connText').textContent = 'Gagal terhubung'; toast('Gagal konek: ' + e.message, 'err'); }
@@ -379,7 +392,9 @@ async function loginOperator() {
 // Tugas menentukan tahap yang boleh discan & hub yang dikunci.
 const TUGAS_STEP = {
   ADMIN: null, // semua tahap
-  JKT: ['PICKUP', 'SCAN_OUT_TRUCK'],
+  SEMUA: null,
+  JKT: ['PICKUP', 'SCAN_OUT_TRUCK'], SCAN: ['PICKUP', 'SCAN_OUT_TRUCK'],
+  KEPRI: ['SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'], DJB: ['SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'],
   TRANSIT_KEPRI: ['TRANSIT_IN', 'SAILING_OUT'],
   BATAM: ['SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'],
   DOORING_SKP: ['DOORING_IN', 'SCAN_IN_BATAM'], DOORING_LNG: ['DOORING_IN', 'SCAN_IN_BATAM'],
@@ -387,15 +402,17 @@ const TUGAS_STEP = {
 };
 const TUGAS_HUB = { // hub yang boleh dipilih; 1 hub = langsung terkunci
   TRANSIT_KEPRI: ['KARIMUN', 'MERAL', 'MERAL BARAT', 'KUNDUR', 'SINGKEP', 'SINGKEP 2', 'LINGGA'],
+  KEPRI: ['KARIMUN', 'MERAL', 'MERAL BARAT', 'KUNDUR', 'SINGKEP', 'SINGKEP 2', 'LINGGA'],
   BATAM: ['BATAM'], DOORING_SKP: ['SINGKEP', 'SINGKEP 2'], DOORING_LNG: ['LINGGA'],
   DOORING_TKB: ['KARIMUN', 'MERAL', 'MERAL BARAT'], DOORING_KDR: ['KUNDUR']
 };
 let isAdmin = false, me = null;
-const bolehStep = k => !me || !TUGAS_STEP[me.tugas] || TUGAS_STEP[me.tugas].includes(k);
+// ADMIN/SEMUA = semua tahap; tugas tidak dikenal = tidak ada tahap
+const bolehStep = k => !me || (me.tugas in TUGAS_STEP ? (TUGAS_STEP[me.tugas] === null || TUGAS_STEP[me.tugas].includes(k)) : false);
 const hubBoleh = () => (me && TUGAS_HUB[me.tugas]) || HUBS;
 async function masuk(email) {
   try { const { data } = await sb.rpc('saya'); me = data; } catch (e) { me = null; }
-  if (!me || !me.aktif) {
+  if (!me || !me.aktif || !STEPS.some(x => bolehStep(x.key))) {
     $('app').hidden = true; $('loginCard').hidden = false;
     $('connText').textContent = 'Akun ' + email + ' belum terdaftar sebagai operator aktif';
     toast('Akun ini belum terdaftar sebagai operator. Hubungi admin.', 'err');
