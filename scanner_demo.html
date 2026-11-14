@@ -170,6 +170,13 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
     </section>
 
     <!-- SESI MUAT PER HUB (Sailing / Sandar / Tiba DC) -->
+    <!-- TRIP TRUCKING: dipilih op scan, dibuat admin di web app -->
+    <section class="card" id="tripCard" hidden>
+      <h3>Pilih trip <button class="btn sec" style="padding:7px 12px;font-size:12px" onclick="muatTrip()">↻ Muat ulang</button></h3>
+      <select id="tripSel"><option value="">— pilih trip yang dimuat —</option></select>
+      <div class="sesi" id="tripInfo" style="margin:10px 0 0">Trip dibuat admin di web app (menu Trip Trucking). Nopol, driver & HP ikut otomatis.</div>
+    </section>
+
     <section class="card" id="modeCard" hidden>
       <h3>Cara scan <small id="modeInfo"></small></h3>
       <div class="ms" style="grid-template-columns:1fr 1fr">
@@ -282,9 +289,10 @@ const DARI = { SAILING_OUT: 'TRANSIT_IN', DOORING_IN: 'SAILING_OUT', SCAN_IN_BAT
 let hubSel = sesiBasi ? [] : LS.get('hubs').split('|').filter(h => HUBS.includes(h));
 const butuhHub = () => HUB_STEPS.includes(STEPS[step].key);
 function renderHubs() {
-  $('hubGrid').innerHTML = HUBS.map(h => `<button class="${hubSel.includes(h) ? 'on' : ''}" onclick="toggleHub('${h}')">${h}</button>`).join('');
+  $('hubGrid').innerHTML = hubBoleh().map(h => `<button class="${hubSel.includes(h) ? 'on' : ''}" onclick="toggleHub('${h}')">${h}</button>`).join('');
 }
 function toggleHub(h) {
+  if (!hubBoleh().includes(h)) return;
   hubSel = hubSel.includes(h) ? hubSel.filter(x => x !== h) : hubSel.concat(h);
   LS.set('hubs', hubSel.join('|')); LS.set('sesiTs', Date.now());
   renderHubs(); renderSesi(); kurangBasi();
@@ -292,14 +300,14 @@ function toggleHub(h) {
 // Ringkasan sesi di atas kamera: operator selalu lihat data apa yang ikut tercatat
 function renderSesi() {
   const k = STEPS[step].key, v = id => $(id).value.trim().toUpperCase(), p = [];
-  if (k === 'SCAN_OUT_TRUCK') p.push('Trip <b>' + esc(v('trip') || '—') + '</b>', 'Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>');
-  else if (k === 'PICKUP') p.push('Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>', 'Slot <b>' + esc(v('slotTime') || '—') + '</b>');
+  if (k === 'SCAN_OUT_TRUCK') { const t = tripPilih(); p.push(t ? 'Trip <b>' + esc(t.no_trip) + '</b> · ' + esc(t.nopol) + ' · ' + esc(t.driver_nama) : '<b>TRIP BELUM DIPILIH</b>'); }
+  else if (k === 'PICKUP') p.push('Slot, nopol & driver <b>otomatis dari data upload SJ</b>');
   else if (k === 'SAILING_OUT') p.push('Kapal <b>' + esc(v('namaKapal') || '—') + '</b>');
   else p.push('Nopol <b>' + esc(normNp(v('nopol')) || '—') + '</b>', 'Driver <b>' + esc(v('driverName') || '—') + '</b>');
   if (butuhHub()) p.push('Hub <b>' + esc(hubSel.join(' + ') || 'BELUM DIPILIH') + '</b>');
   if (modeSJ()) p.unshift('<b>SCAN SURAT JALAN</b>');
   $('sesiInfo').innerHTML = p.join(' · ') || 'Tahap ' + esc(STEPS[step].label);
-  $('sesiInfo').className = 'sesi' + (butuhHub() && !hubSel.length ? ' kosong' : '');
+  $('sesiInfo').className = 'sesi' + ((butuhHub() && !hubSel.length) || (k === 'SCAN_OUT_TRUCK' && !tripPilih()) ? ' kosong' : '');
 }
 function sesiBaru() {
   if (!confirm('Mulai sesi baru? Nopol, driver, kapal, trip & hub dikosongkan (Operator ID tetap).')) return;
@@ -318,7 +326,7 @@ function kembali() { if (window.opener) window.close(); else history.back(); }
 // TAHAP
 // ============================================================
 function renderSteps() {
-  $('msGrid').innerHTML = STEPS.map((s, i) => `<button class="${i === step ? 'on' : ''}" onclick="setStep(${i})"><i>${i + 1}</i>${s.label}</button>`).join('');
+  $('msGrid').innerHTML = STEPS.map((s, i) => bolehStep(s.key) ? `<button class="${i === step ? 'on' : ''}" onclick="setStep(${i})"><i>${i + 1}</i>${s.label}</button>` : '').join('');
   $('msInfo').textContent = STEPS[step].info;
   $('stepLabel').textContent = STEPS[step].label.toUpperCase();
   $('slotWrap').hidden = STEPS[step].key !== 'PICKUP';
@@ -327,13 +335,16 @@ function renderSteps() {
   $('truckWrap').hidden = !tr; $('lapCard').hidden = !tr;
   if (tr && !$('lapTgl').value) $('lapTgl').value = tglLokal(new Date());
   // Sailing: nopol/driver truk tidak relevan & dulu sering terbawa dari scan sebelumnya
-  const noTruk = STEPS[step].key === 'SAILING_OUT';
-  $('driverWrap').hidden = noTruk; $('nopolWrap').hidden = noTruk;
+  // Pickup & trucking: data truk dari master/trip, bukan ketik. Sailing: tidak relevan.
+  const k0 = STEPS[step].key, tanpaKetik = ['SAILING_OUT', 'PICKUP', 'SCAN_OUT_TRUCK'].includes(k0);
+  $('driverWrap').hidden = tanpaKetik; $('nopolWrap').hidden = tanpaKetik; $('slotWrap').hidden = true; $('truckWrap').hidden = true;
+  $('tripCard').hidden = k0 !== 'SCAN_OUT_TRUCK';
+  if (k0 === 'SCAN_OUT_TRUCK' && sb && !tripList) muatTrip();
   const bisaSJ = SJ_STEPS.includes(STEPS[step].key);
   $('modeCard').hidden = !bisaSJ;
   $('modeTO').className = modeSJ() ? '' : 'on'; $('modeSJ').className = modeSJ() ? 'on' : '';
   $('modeInfo').textContent = modeSJ() ? 'scan QR di surat jalan' : 'scan barcode tiap TO';
-  $('hubCard').hidden = !(butuhHub() || modeSJ()); $('kurCard').hidden = !(butuhHub() || modeSJ());
+  $('hubCard').hidden = !(butuhHub() || modeSJ()); $('kurCard').hidden = !(butuhHub() || modeSJ() || k0 === 'SCAN_OUT_TRUCK');
   $('hubWajib').textContent = butuhHub() ? 'wajib dipilih' : 'opsional';
   renderHubs(); renderSesi(); kurangBasi();
 }
@@ -342,7 +353,7 @@ const SJ_STEPS = ['TRANSIT_IN', 'SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'];
 let sjMode = LS.get('modeSJ') === '1';
 const modeSJ = () => sjMode && SJ_STEPS.includes(STEPS[step].key);
 function setMode(v) { sjMode = v; LS.set('modeSJ', v ? '1' : ''); renderSteps(); }
-function setStep(i) { step = i; LS.set('step', i); renderSteps(); }
+function setStep(i) { if (!bolehStep(STEPS[i].key)) return; step = i; LS.set('step', i); renderSteps(); }
 
 // ============================================================
 // SUPABASE
@@ -364,13 +375,42 @@ async function loginOperator() {
   masuk(email);
 }
 // Kolom ketik barcode hanya untuk akun admin, supaya semua paket tetap lewat kamera/monitor
-const ADMIN_EMAILS = ['admin@abl-logistics.app', 'dickyginanjar16@gmail.com'];
-let isAdmin = false;
-function masuk(email) {
-  isAdmin = ADMIN_EMAILS.includes(String(email || '').trim().toLowerCase());
+// Hak akses dari tabel operators (Supabase): role admin = ketik barcode manual & tutup paksa.
+// Tugas menentukan tahap yang boleh discan & hub yang dikunci.
+const TUGAS_STEP = {
+  ADMIN: null, // semua tahap
+  JKT: ['PICKUP', 'SCAN_OUT_TRUCK'],
+  TRANSIT_KEPRI: ['TRANSIT_IN', 'SAILING_OUT'],
+  BATAM: ['SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'],
+  DOORING_SKP: ['DOORING_IN', 'SCAN_IN_BATAM'], DOORING_LNG: ['DOORING_IN', 'SCAN_IN_BATAM'],
+  DOORING_TKB: ['DOORING_IN', 'SCAN_IN_BATAM'], DOORING_KDR: ['DOORING_IN', 'SCAN_IN_BATAM']
+};
+const TUGAS_HUB = { // hub yang boleh dipilih; 1 hub = langsung terkunci
+  TRANSIT_KEPRI: ['KARIMUN', 'MERAL', 'MERAL BARAT', 'KUNDUR', 'SINGKEP', 'SINGKEP 2', 'LINGGA'],
+  BATAM: ['BATAM'], DOORING_SKP: ['SINGKEP', 'SINGKEP 2'], DOORING_LNG: ['LINGGA'],
+  DOORING_TKB: ['KARIMUN', 'MERAL', 'MERAL BARAT'], DOORING_KDR: ['KUNDUR']
+};
+let isAdmin = false, me = null;
+const bolehStep = k => !me || !TUGAS_STEP[me.tugas] || TUGAS_STEP[me.tugas].includes(k);
+const hubBoleh = () => (me && TUGAS_HUB[me.tugas]) || HUBS;
+async function masuk(email) {
+  try { const { data } = await sb.rpc('saya'); me = data; } catch (e) { me = null; }
+  if (!me || !me.aktif) {
+    $('app').hidden = true; $('loginCard').hidden = false;
+    $('connText').textContent = 'Akun ' + email + ' belum terdaftar sebagai operator aktif';
+    toast('Akun ini belum terdaftar sebagai operator. Hubungi admin.', 'err');
+    try { await sb.auth.signOut(); } catch (e) {}
+    return;
+  }
+  isAdmin = me.role === 'admin';
+  // Operator ID otomatis dari akun (tidak diketik)
+  $('operatorId').value = ((me.kode || '') + '-' + (me.nama || '')).toUpperCase(); $('operatorId').readOnly = true;
+  if (!bolehStep(STEPS[step].key)) step = STEPS.findIndex(x => bolehStep(x.key));
+  hubSel = hubSel.filter(h => hubBoleh().includes(h)); if (hubBoleh().length && hubBoleh().length <= 3 && me.tugas !== 'TRANSIT_KEPRI' && !hubSel.length) hubSel = hubBoleh().slice();
+  renderSteps();
   $('manualBox').hidden = !isAdmin;
   $('loginCard').hidden = true; $('app').hidden = false;
-  $('connText').textContent = 'Login: ' + email;
+  $('connText').textContent = 'Login: ' + me.nama + ' · ' + (me.tugas || me.role);
   loadLists();
   if (navigator.geolocation) { try { navigator.geolocation.watchPosition(p => { pos = p.coords; }, () => {}, { maximumAge: 60000, timeout: 10000 }); } catch (e) {} }
 }
@@ -442,6 +482,7 @@ async function kirim(barcode) {
     const { data: ses } = await sb.auth.getSession();
     if (!ses || !ses.session) { gagal(barcode, 'Sesi login habis, login ulang'); $('app').hidden = true; $('loginCard').hidden = false; return; }
     if (modeSJ()) return await kirimSJ(barcode, operatorId, manual);
+    if (s.key === 'SCAN_OUT_TRUCK') return await kirimTruk(barcode, operatorId, manual);
 
     const payload = {
       barcode: barcode, milestone: s.key, milestone_order: ORDER[s.key], operator_id: operatorId,
@@ -450,12 +491,18 @@ async function kirim(barcode) {
       scanned_at: new Date().toISOString(),
       device_info: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 66)
     };
-    if (s.key === 'PICKUP') payload.slot_time = $('slotTime').value || null;
+    let infoPk = null;
+    if (s.key === 'PICKUP') { // slot/nopol/driver/HP dari data upload SJ (diisi implant/admin), bukan ketik
+      payload.nopol = null; payload.driver = null;
+      try { const { data } = await sb.rpc('info_pickup', { p_barcode: barcode }); infoPk = data; } catch (e) {}
+      if (infoPk && infoPk.status === 'OK') Object.assign(payload, { slot_time: infoPk.slot_time ? String(infoPk.slot_time) : null,
+        nopol: infoPk.nopol_pickup || null, driver: infoPk.driver_pickup || null, driver_hp: infoPk.hp_pickup || null });
+    }
     if (s.key === 'SAILING_OUT') {
       payload.kapal = $('namaKapal').value.trim().toUpperCase() || null;
       if (!payload.kapal) { gagal(barcode, 'Isi nama kapal dulu untuk tahap Sailing'); $('namaKapal').focus(); return; }
     }
-    if (s.key === 'SCAN_OUT_TRUCK') {
+    if (false) { // trucking sekarang lewat kirimTruk (trip)
       const v = id => $(id).value.trim().toUpperCase() || null;
       Object.assign(payload, { trip: v('trip'), muat: v('muat'), driver_hp: $('driverHp').value.trim() || null,
         driver_rek: $('driverRek').value.trim() || null, driver_bank: v('driverBank'), driver_atas_nama: v('driverAn') });
@@ -493,6 +540,8 @@ async function kirim(barcode) {
     beep(true); flash('ok');
     const info = await ltInfo(barcode, s.key);
     tampil('ok', barcode, info, s.label);
+    if (s.key === 'PICKUP' && !(infoPk && infoPk.status === 'OK' && infoPk.slot_time && infoPk.driver_pickup))
+      $('res').insertAdjacentHTML('beforeend', '<div style="margin-top:6px">⚠ Slot/driver pickup LT ini belum diisi di upload SJ — minta admin melengkapi di web app.</div>');
     hist.unshift({ code: barcode, lt: info && info.no_lt, step: s.label, t: new Date() }); renderHist();
     if (butuhHub()) kurangNanti();
   } catch (e) { gagal(barcode, e.message || String(e)); }
@@ -612,6 +661,83 @@ async function salinLaporan() {
 }
 
 // ============================================================
+// TRIP TRUCKING: op scan hanya memilih trip, data truk dari trip
+// ============================================================
+let tripList = null;
+const tripPilih = () => (tripList || []).find(t => t.id === $('tripSel').value) || null;
+async function muatTrip() {
+  if (!sb) return;
+  const { data, error } = await sb.rpc('trip_aktif');
+  if (error) return toast('Gagal memuat trip: ' + error.message, 'err');
+  tripList = data || [];
+  const cur = LS.get('tripId');
+  $('tripSel').innerHTML = '<option value="">— pilih trip yang dimuat —</option>' + tripList.map(t =>
+    `<option value="${esc(t.id)}">Trip ${esc(t.no_trip)} · ${esc(t.nopol)} · ${esc(t.driver_nama)} · ${nf.format(t.terscan)}/${nf.format(t.total_to)} TO</option>`).join('');
+  if (tripList.some(t => t.id === cur)) $('tripSel').value = cur;
+  pakaiTrip();
+}
+function pakaiTrip() {
+  const t = tripPilih(); LS.set('tripId', t ? t.id : '');
+  // untuk laporan keberangkatan (kolom tersembunyi, bukan diketik)
+  $('nopol').value = t ? t.nopol : ''; $('trip').value = t ? t.no_trip : ''; $('driverName').value = t ? t.driver_nama : '';
+  $('driverHp').value = t ? (t.driver_hp || '') : ''; $('muat').value = t ? (t.muat || '') : '';
+  $('tripInfo').innerHTML = t ? `<b>Trip ${esc(t.no_trip)}</b> · ${esc(t.nopol)} · ${esc(t.driver_nama)}${t.driver_hp ? ' · ' + esc(t.driver_hp) : ''}<br>${nf.format(t.jml_lt)} LT · ${nf.format(t.terscan)}/${nf.format(t.total_to)} TO sudah naik truk`
+    : 'Trip dibuat admin di web app (menu Trip Trucking). Nopol, driver & HP ikut otomatis.';
+  kurangBasi(); renderSesi();
+}
+$('tripSel').addEventListener('change', pakaiTrip);
+async function kirimTruk(barcode, operatorId, manual) {
+  const t = tripPilih();
+  if (!t) { gagal(barcode, 'Pilih trip dulu'); $('tripCard').scrollIntoView({ behavior: 'smooth' }); return; }
+  const { data: r, error } = await sb.rpc('scan_truck', { p_barcode: barcode, p_trip_id: t.id, p_operator: operatorId,
+    p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null, p_device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) });
+  if (error) return gagal(barcode, error.message);
+  if (r.status === 'TRIP_TIDAK_AKTIF') { muatTrip(); return gagal(barcode, 'Trip ini sudah berangkat / dibatalkan. Pilih trip lain.'); }
+  if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(barcode, 'Barcode belum terdaftar di master — cek ke admin');
+  if (r.status === 'BUKAN_TRIP_INI') {
+    hubSel = ['TRIP ' + t.no_trip];
+    alarmMissroute(barcode, r.no_lt, r.trip_lain ? 'TRIP ' + r.trip_lain + ' · ' + r.tujuan : 'BELUM MASUK TRIP · ' + r.tujuan);
+    hubSel = []; return;
+  }
+  if (r.status === 'SUDAH') return gagal(barcode, 'Sudah pernah discan naik truk', 'warn');
+  beep(true); flash('ok');
+  const info = await ltInfo(barcode, 'SCAN_OUT_TRUCK');
+  tampil('ok', barcode, info, 'Trucking · trip ' + t.no_trip);
+  hist.unshift({ code: barcode, lt: info && info.no_lt, step: 'Trucking · ' + t.no_trip, t: new Date() }); renderHist();
+  kurangNanti();
+}
+async function cekTruk(diam) {
+  const t = tripPilih(); if (!t) { if (!diam) toast('Pilih trip dulu', 'err'); return null; }
+  if (!diam) $('kurList').innerHTML = '<div class="empty">Mengecek…</div>';
+  const { data, error } = await sb.rpc('kurang_trip', { p_trip_id: t.id });
+  if (error) { if (!diam) toast('Gagal cek: ' + error.message, 'err'); return null; }
+  const per = {}; (data || []).forEach(r => { const g = per[r.no_lt] = per[r.no_lt] || { lt: r.no_lt, tujuan: r.tujuan, total: r.total_to_lt, terscan: r.terscan_lt, bc: [] }; g.bc.push(r.barcode); });
+  const grp = Object.values(per); kurTotal = (data || []).length;
+  $('kurSum').innerHTML = kurTotal ? `<span class="pill bad">kurang ${nf.format(kurTotal)} TO · ${grp.length} LT</span>` : '<span class="pill ok">lengkap ✓</span>';
+  $('kurList').innerHTML = kurTotal ? grp.map(g => `<details class="kur"><summary>${esc(g.tujuan)} · ${esc(g.lt)}<br><small>${nf.format(g.terscan)}/${nf.format(g.total)} TO naik truk · <b style="color:var(--bad)">kurang ${nf.format(g.bc.length)}</b></small></summary>
+      <div class="bc">${g.bc.map(esc).join('<br>')}</div></details>`).join('') : `<div class="kur full">Semua TO trip ${esc(t.no_trip)} (${nf.format(t.jml_lt)} LT) sudah naik truk. Tutup sesi = truk berangkat.</div>`;
+  return kurTotal;
+}
+async function tutupTrip() {
+  const t = tripPilih(); if (!t) return toast('Pilih trip dulu', 'err');
+  const n = await cekTruk(); if (n === null) return;
+  let alasan = null;
+  if (n > 0) {
+    if (!isAdmin) { beep(false); return toast('Belum bisa berangkat: masih kurang ' + n + ' TO. Cari & scan dulu, atau hubungi admin.', 'err'); }
+    alasan = prompt('Masih kurang ' + n + ' TO. Berangkatkan paksa sebagai admin? Tulis alasannya:');
+    if (!alasan || !alasan.trim()) return;
+  } else if (!confirm('Tutup sesi trip ' + t.no_trip + '? Jam berangkat dicatat sekarang.')) return;
+  const { data: r, error } = await sb.rpc('tutup_trip', { p_trip_id: t.id, p_operator: $('operatorId').value.trim().toUpperCase(), p_paksa_alasan: alasan });
+  if (error) return toast('Gagal: ' + error.message, 'err');
+  if (r.status === 'MASIH_KURANG') return toast('Masih kurang ' + r.kurang + ' TO — tutup paksa hanya akun admin Supabase', 'err');
+  if (r.status !== 'BERANGKAT') return toast('Trip tidak aktif lagi', 'err');
+  toast('Trip ' + t.no_trip + ' berangkat ' + new Date(r.berangkat_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+  $('kurList').innerHTML = '<div class="kur full">✓ Trip ' + esc(t.no_trip) + ' berangkat. Buat laporan keberangkatan di bawah.</div>';
+  $('lapTgl').value = tglLokal(new Date()); buatLaporan();
+  tripList = null; await muatTrip(); $('nopol').value = t.nopol; $('trip').value = t.no_trip; // laporan tetap untuk trip ini
+}
+
+// ============================================================
 // SCAN PER SURAT JALAN
 // ============================================================
 // QR surat jalan berisi no LT (kadang di dalam teks/URL) -> ambil pola LT…
@@ -670,9 +796,10 @@ function alarmMissroute(code, lt, tujuan, sj) {
 // ============================================================
 let kurTotal = null, kurTimer = null;
 function kurangBasi() { kurTotal = null; $('kurSum').textContent = ''; }
-function kurangNanti() { kurangBasi(); clearTimeout(kurTimer); kurTimer = setTimeout(() => { if ($('sesiTrip').value.trim()) cekKurang(true); }, 1500); }
+function kurangNanti() { kurangBasi(); clearTimeout(kurTimer); kurTimer = setTimeout(() => { if ($('sesiTrip').value.trim() || STEPS[step].key === 'SCAN_OUT_TRUCK') cekKurang(true); }, 1500); }
 async function cekKurang(diam) {
   const s = STEPS[step], trips = $('sesiTrip').value.split(',').map(t => t.trim().toUpperCase()).filter(Boolean);
+  if (s.key === 'SCAN_OUT_TRUCK') return cekTruk(diam);
   if (modeSJ()) return cekSJ(s, trips, diam);
   if (!hubSel.length) { if (!diam) toast('Pilih hub dulu', 'err'); return null; }
   if (!trips.length) { if (!diam) { toast('Isi trip truk yang dimuat', 'err'); $('sesiTrip').focus(); } return null; }
@@ -720,6 +847,7 @@ async function cekSJ(s, trips, diam) {
   } catch (e) { if (!diam) { $('kurList').innerHTML = ''; toast('Gagal cek: ' + (e.message || e), 'err'); } return null; }
 }
 async function tutupSesi() {
+  if (STEPS[step].key === 'SCAN_OUT_TRUCK') return tutupTrip();
   const n = await cekKurang();
   if (n === null) return;
   const sat = modeSJ() ? ' SJ' : ' TO';
