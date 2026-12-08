@@ -241,6 +241,12 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
       <div id="res"></div>
     </section>
 
+    <!-- TO LUAR MASTER BELUM BA -->
+    <section class="card" id="lmCard" hidden>
+      <h3>TO luar master <small id="lmSum"></small></h3>
+      <div id="lmList"></div>
+    </section>
+
     <!-- KURANG SCAN & TUTUP SESI -->
     <section class="card" id="kurCard" hidden>
       <h3>Cek kurang scan <small id="kurSum"></small></h3>
@@ -547,6 +553,7 @@ async function kirim(barcode) {
     if (s.key === 'PICKUP') { // slot/nopol/driver/HP dari data upload SJ (diisi implant/admin), bukan ketik
       payload.nopol = null; payload.driver = null;
       try { const { data } = await sb.rpc('info_pickup', { p_barcode: barcode }); infoPk = data; } catch (e) {}
+      if (infoPk && infoPk.status === 'TIDAK_ADA_DI_MASTER') return await luarMaster(barcode, 'PICKUP', { nopol: normNp($('nopol').value) || '' }, manual);
       if (infoPk && infoPk.status === 'OK') Object.assign(payload, { slot_time: infoPk.slot_time ? String(infoPk.slot_time) : null,
         nopol: infoPk.nopol_pickup || null, driver: infoPk.driver_pickup || null, driver_hp: infoPk.hp_pickup || null });
     }
@@ -572,6 +579,7 @@ async function kirim(barcode) {
         const { data: ck, error: ce } = await sb.rpc('cek_tujuan', { p_barcode: barcode, p_hubs: hubSel, p_milestone: s.key,
           p_operator: operatorId, p_kapal: payload.kapal || null, p_nopol: payload.nopol || null });
         if (!ce && ck && ck.status === 'MISSROUTE') { alarmMissroute(barcode, ck.no_lt, ck.tujuan); return; }
+        if (!ce && ck && ck.status === 'TIDAK_ADA_DI_MASTER') return await luarMaster(barcode, s.key, { kapal: payload.kapal, nopol: payload.nopol }, manual);
       } catch (e) { /* RPC gagal: trigger database tetap menahan salah tujuan */ }
     }
 
@@ -585,6 +593,7 @@ async function kirim(barcode) {
       delete payload.trip; delete payload.muat;
       ({ error } = await sb.from('scan_events').insert(payload));
     }
+    if (error && /scan_events_barcode_fkey|foreign key/i.test(error.message)) return await luarMaster(barcode, s.key, { kapal: payload.kapal, nopol: payload.nopol }, manual);
     if (error) {
       const sudah = /sudah di milestone/i.test(error.message);
       return gagal(barcode, sudah ? 'Sudah pernah discan di tahap ini atau tahap sesudahnya' : error.message, sudah ? 'warn' : 'bad');
@@ -746,7 +755,7 @@ async function kirimTruk(barcode, operatorId, manual) {
     p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null, p_device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) });
   if (error) return gagal(barcode, error.message);
   if (r.status === 'TRIP_TIDAK_AKTIF') { muatTrip(); return gagal(barcode, 'Trip ini sudah berangkat / dibatalkan. Pilih trip lain.'); }
-  if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(barcode, 'Barcode belum terdaftar di master — cek ke admin');
+  if (r.status === 'TIDAK_ADA_DI_MASTER') return luarMaster(barcode, 'SCAN_OUT_TRUCK', { trip: t.no_trip, nopol: t.nopol }, manual);
   if (r.status === 'BUKAN_TRIP_INI') {
     hubSel = ['TRIP ' + t.no_trip];
     alarmMissroute(barcode, r.no_lt, r.trip_lain ? 'TRIP ' + r.trip_lain + ' · ' + r.tujuan : 'BELUM MASUK TRIP · ' + r.tujuan);
@@ -908,7 +917,7 @@ async function kirimTransit(barcode, operatorId, manual) {
   const { data: r, error } = await sb.rpc('scan_transit', { p_barcode: barcode, p_trip: t.no_trip, p_hubs: hubSel, p_operator: operatorId,
     p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null, p_device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) });
   if (error) return gagal(barcode, error.message);
-  if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(barcode, 'Barcode belum terdaftar di master — cek ke admin');
+  if (r.status === 'TIDAK_ADA_DI_MASTER') return luarMaster(barcode, 'TRANSIT_IN', { trip: t.no_trip }, manual);
   if (r.status === 'BUKAN_TRIP_INI') {
     const simpan = hubSel; hubSel = ['TRIP ' + t.no_trip];
     alarmMissroute(barcode, r.no_lt, (r.trip_lain ? 'TRIP ' + r.trip_lain : 'BELUM SCAN NAIK TRUK') + ' · ' + r.tujuan);
@@ -1006,7 +1015,7 @@ async function kirimSandar(barcode, operatorId, manual) {
     p_driver: $('driverName').value.trim().toUpperCase() || null, p_nopol: normNp($('nopol').value) || null, p_hp: $('driverHp').value.trim() || null,
     p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null, p_device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) });
   if (error) return gagal(barcode, error.message);
-  if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(barcode, 'Barcode belum terdaftar di master — cek ke admin');
+  if (r.status === 'TIDAK_ADA_DI_MASTER') return luarMaster(barcode, 'DOORING_IN', { kapal: k.kapal, nopol: normNp($('nopol').value) || '' }, manual);
   if (r.status === 'BUKAN_KAPAL_INI') {
     const simpan = hubSel; hubSel = [k.kapal];
     alarmMissroute(barcode, r.no_lt, (r.kapal_lain ? 'KAPAL ' + r.kapal_lain : 'BELUM SCAN SAILING') + ' · ' + r.tujuan);
@@ -1067,6 +1076,91 @@ async function kirimSJ(raw, operatorId, manual) {
 // ALARM SALAH TUJUAN (MISSROUTE)
 // ============================================================
 let alarmOn = false;
+// ============================================================
+// TO LUAR MASTER: otomatis dicatat ke database (menu "TO Luar Master & BA" di web app),
+// operator memisahkan barang lalu membuat BA (tindakan + foto) sekarang atau nanti.
+// ============================================================
+const LM_TINDAKAN = { DIKEMBALIKAN_KE_SHOPEE: 'Dikembalikan ke Shopee', DIBAWA_LAPOR_ADMIN: 'Dipisahkan & dibawa, lapor admin', LAINNYA: 'Lainnya' };
+let lmList = (() => { try { return JSON.parse(LS.get('luarMaster') || '[]'); } catch (e) { return []; } })();
+function lmSimpan() { lmList = lmList.filter(x => Date.now() - x.t < 7 * 864e5).slice(0, 50); LS.set('luarMaster', JSON.stringify(lmList)); renderLm(); }
+function renderLm() {
+  const belum = lmList.filter(x => !x.ba);
+  $('lmCard').hidden = !lmList.length;
+  $('lmSum').innerHTML = belum.length ? `<span class="pill bad">${belum.length} belum BA</span>` : '<span class="pill ok">semua sudah BA ✓</span>';
+  $('lmList').innerHTML = lmList.slice(0, 15).map(x => `<div class="kur${x.ba ? ' full' : ''}" style="margin-bottom:8px">
+      <b>${esc(x.bc)}</b> <small>· ${esc(x.tahap || '')} · ${new Date(x.t).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><br>
+      ${x.ba ? '<small>✓ BA: ' + esc(LM_TINDAKAN[x.ba] || x.ba) + '</small>' : `<button class="btn bad" style="margin-top:6px;padding:8px 12px" onclick="bukaBaLm(${Number(x.id)})">Buat BA</button>`}</div>`).join('');
+}
+async function luarMaster(barcode, tahap, ctx, manual) {
+  ctx = ctx || {};
+  gagal(barcode, 'TO TIDAK ADA DI MASTER — jangan dimuat. Pisahkan barangnya.');
+  hist.unshift({ code: barcode, lt: '⚠ LUAR MASTER', step: STEPS[step].label, t: new Date() }); renderHist();
+  try { navigator.vibrate && navigator.vibrate([250, 100, 250]); } catch (e) {}
+  try {
+    const { data: r, error } = await sb.rpc('catat_luar_master', { p: { barcode: barcode, milestone: tahap, hubs: hubSel || [],
+      trip: ctx.trip || '', kapal: ctx.kapal || '', nopol: ctx.nopol || '', operator_id: $('operatorId').value.trim().toUpperCase(),
+      lat: pos ? pos.latitude : null, lng: pos ? pos.longitude : null, device: (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50) } });
+    if (error) throw error;
+    if (r.status === 'ADA_DI_MASTER') { $('res').insertAdjacentHTML('beforeend', '<div style="margin-top:6px">Barcode ternyata sudah ada di master — scan ulang.</div>'); return; }
+    const ada = lmList.find(x => x.id === r.id);
+    if (ada) { ada.t = Date.now(); if (r.sudah_ba) ada.ba = ada.ba || 'LAINNYA'; } else lmList.unshift({ id: r.id, bc: barcode, tahap: STEPS[step].label, t: Date.now(), ba: r.sudah_ba ? 'LAINNYA' : '' });
+    lmSimpan();
+    $('res').insertAdjacentHTML('beforeend', `<div style="margin-top:8px">📋 Tercatat di <b>TO Luar Master</b>${r.jumlah_scan > 1 ? ' (scan ke-' + r.jumlah_scan + ')' : ''}. Lapor koordinator, lalu buat BA.</div>
+      ${r.sudah_ba ? '<div>✓ BA untuk TO ini sudah ada.</div>' : `<button class="btn bad" style="margin-top:8px" onclick="bukaBaLm(${Number(r.id)})">Buat BA sekarang</button>`}`);
+  } catch (e) {
+    $('res').insertAdjacentHTML('beforeend', '<div style="margin-top:6px">⚠ Gagal mencatat ke TO Luar Master (' + esc(e.message || String(e)) + '). Foto barang & lapor admin.</div>');
+  }
+}
+let lmFoto = [];
+function bukaBaLm(id) {
+  const x = lmList.find(z => z.id === id); if (!x) return;
+  lmFoto = [];
+  const el = document.createElement('div'); el.className = 'modal'; el.id = 'lmModal';
+  el.innerHTML = `<div class="sheet">
+    <h3>Berita acara TO luar master</h3>
+    <p style="margin:0 0 10px;color:var(--mut)"><b>${esc(x.bc)}</b> · ${esc(x.tahap || '')} · tidak ada di master surat jalan</p>
+    <label><span>Tindakan *</span><select id="lmTdk"><option value="">— pilih —</option>${Object.entries(LM_TINDAKAN).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+    <label style="display:block;margin-top:10px"><span>Nama PIC Shopee <small>(wajib bila dikembalikan ke Shopee)</small></span><input id="lmPic" class="up" autocomplete="off"></label>
+    <label style="display:block;margin-top:10px"><span>Keterangan</span><textarea id="lmKet" rows="2" placeholder="mis. ikut terbawa di karung LT …"></textarea></label>
+    <label style="display:block;margin-top:10px"><span>Foto barang / BA serah terima * (bisa lebih dari 1)</span>
+      <input id="lmFile" type="file" accept="image/*" capture="environment" multiple></label>
+    <div class="thumbs" id="lmThumbs"></div>
+    <div class="btns" style="margin-top:14px"><button class="btn sec" id="lmBatal">Nanti</button><button class="btn bad" id="lmSimpanBtn">Simpan BA</button></div>
+  </div>`;
+  document.body.appendChild(el);
+  $('lmBatal').onclick = () => el.remove();
+  $('lmFile').onchange = async e => { for (const f of e.target.files) { const b = await kecilkan(f); lmFoto.push(b); $('lmThumbs').insertAdjacentHTML('beforeend', `<img src="${URL.createObjectURL(b)}">`); } e.target.value = ''; };
+  $('lmSimpanBtn').onclick = () => simpanBaLm(x);
+}
+async function simpanBaLm(x) {
+  const tdk = $('lmTdk').value, pic = ($('lmPic').value || '').trim().toUpperCase();
+  if (!tdk) return toast('Pilih tindakan', 'err');
+  if (tdk === 'DIKEMBALIKAN_KE_SHOPEE' && !pic) return toast('Isi nama PIC Shopee yang menerima', 'err');
+  if (!lmFoto.length) return toast('Ambil foto barang / BA dulu', 'err');
+  const btn = $('lmSimpanBtn'); btn.disabled = true; btn.textContent = 'Mengirim foto…';
+  try {
+    const tgl = tglLokal(new Date()), paths = [];
+    for (let i = 0; i < lmFoto.length; i++) {
+      const path = 'luar-master/' + tgl + '/' + x.id + '-' + Date.now() + '-' + i + '.jpg';
+      const { error } = await sb.storage.from('ba-pickup').upload(path, lmFoto[i], { contentType: 'image/jpeg' });
+      if (error) throw error; paths.push(path);
+    }
+    btn.textContent = 'Menyimpan…';
+    const { data: r, error } = await sb.rpc('simpan_ba_luar_master', { p: { id: x.id, tindakan: tdk, pic_shopee: pic,
+      keterangan: ($('lmKet').value || '').trim(), foto: paths, operator_id: $('operatorId').value.trim().toUpperCase() } });
+    if (error) throw error;
+    $('lmModal').remove(); x.ba = tdk; lmSimpan();
+    const teks = ['BERITA ACARA TO LUAR MASTER', new Date(r.ba_pada).toLocaleString('id-ID'), '', 'TO : ' + r.barcode, 'TAHAP : ' + (x.tahap || r.milestone || '-'),
+      'TRIP : ' + (r.trip || '-'), 'NOPOL : ' + (r.nopol || '-'), 'TINDAKAN : ' + (LM_TINDAKAN[r.tindakan] || r.tindakan)]
+      .concat(r.pic_shopee ? ['PIC SHOPEE : ' + r.pic_shopee] : []).concat(r.keterangan ? ['KETERANGAN : ' + r.keterangan] : [])
+      .concat(['OLEH : ' + (r.ba_oleh || '-'), 'Foto: ' + r.foto.length + ' foto tersimpan']).join('\n');
+    $('resCard').hidden = false; $('res').className = 'res ok';
+    $('res').innerHTML = `<b class="code">${esc(r.barcode)}</b>✓ BA luar master tersimpan
+      <textarea readonly rows="10" style="width:100%;margin-top:8px;font:12.5px/1.4 ui-monospace,monospace;border:1px solid #cbd5e1;border-radius:10px;padding:10px">${esc(teks)}</textarea>
+      <button class="btn full" style="margin-top:8px" onclick="navigator.clipboard.writeText(this.previousElementSibling.value).then(()=>toast('Disalin — kirim ke grup WA'))">Salin untuk grup WA</button>`;
+    toast('BA tersimpan');
+  } catch (e) { toast('Gagal: ' + (e.message || e), 'err'); btn.disabled = false; btn.textContent = 'Simpan BA'; }
+}
 function alarmMissroute(code, lt, tujuan, sj) {
   alarmOn = true;
   tampil('bad', code, 'SALAH TUJUAN — ' + (sj ? 'surat jalan' : 'TO') + ' ini milik ' + (tujuan || '?') + (lt ? ' (' + lt + ')' : '') + ', bukan ' + hubSel.join(' / ') + '. Tidak disimpan.');
@@ -1193,6 +1287,8 @@ function toast(msg, type) {
 }
 
 window.addEventListener('DOMContentLoaded', init);
+window.addEventListener('DOMContentLoaded', () => { try { renderLm(); } catch (e) {} });
 </script>
 </body>
 </html>
+
