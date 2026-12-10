@@ -130,7 +130,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
   </div>
   <div class="status">
     <span><span class="dot" id="connDot"></span><span id="connText">Menghubungkan…</span></span>
-    <span id="clock">--:--:--</span>
+    <span><span id="clock">--:--:--</span><button class="back" id="btnKeluar" hidden onclick="keluar()" style="margin-left:10px;padding:5px 10px;font-size:11px">Keluar</button></span>
   </div>
 </header>
 
@@ -354,7 +354,12 @@ function sesiBaru() {
 
 setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString('id-ID'); }, 1000);
 
-function kembali() { if (window.opener) { window.close(); return; } if (document.referrer && history.length > 1) history.back(); else location.href = 'https://abl.cmclogistics.id'; }(); }
+function kembali() { if (window.opener) { window.close(); return; } if (document.referrer && history.length > 1) history.back(); else location.href = 'https://abl.cmclogistics.id'; }
+async function keluar() {
+  if (!confirm('Keluar dari scanner? Data scan yang sudah terkirim tetap aman.')) return;
+  try { await sb.auth.signOut(); } catch (e) {}
+  location.href = 'https://abl.cmclogistics.id';
+}
 
 // ============================================================
 // TAHAP
@@ -465,7 +470,7 @@ async function masuk(email) {
   hubSel = hubSel.filter(h => hubBoleh().includes(h)); if (hubBoleh().length && hubBoleh().length <= 3 && me.tugas !== 'TRANSIT_KEPRI' && !hubSel.length) hubSel = hubBoleh().slice();
   renderSteps();
   $('manualBox').hidden = !isAdmin;
-  $('loginCard').hidden = true; $('app').hidden = false;
+  $('loginCard').hidden = true; $('app').hidden = false; $('btnKeluar').hidden = false;
   $('connText').textContent = 'Login: ' + me.nama + ' · ' + (me.tugas || me.role);
   loadLists();
   if (navigator.geolocation) { try { navigator.geolocation.watchPosition(p => { pos = p.coords; }, () => {}, { maximumAge: 60000, timeout: 10000 }); } catch (e) {} }
@@ -1291,4 +1296,5 @@ window.addEventListener('DOMContentLoaded', () => { try { renderLm(); } catch (e
 </script>
 </body>
 </html>
+
 
