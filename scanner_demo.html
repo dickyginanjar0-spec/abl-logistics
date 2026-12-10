@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>ABL Scan Paket</title>
+<title>DHS Scan Paket</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-/* Tampilan disamakan dengan web app ABL Monitoring Center (oranye-navy) */
+/* Tampilan disamakan dengan web app DHS Monitoring Center (oranye-navy) */
 :root{
   --navy:#0f1d33;--navy2:#172a47;--navy3:#22385c;
   --pri:#ea580c;--pri-d:#c2410c;--pri2:#fff1e8;
@@ -29,6 +29,7 @@ button,input,select{font:inherit;color:inherit}
 .top::after{content:"";position:absolute;right:-90px;top:-120px;width:300px;height:300px;border-radius:50%;background:radial-gradient(closest-side,rgba(234,88,12,.22),transparent);pointer-events:none}
 .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:560px;margin:0 auto;position:relative;z-index:1}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo img{display:none;width:100%;height:100%;object-fit:contain;padding:3px;box-sizing:border-box}.logo.pakai-img{background:#fff;font-size:0}.logo.pakai-img img{display:block}
 .logo{width:38px;height:38px;border-radius:11px;background:var(--pri);display:grid;place-items:center;font-weight:800;font-size:13px;color:#fff;flex:none}
 .brand b{display:block;font-size:17px;font-weight:800;letter-spacing:-.2px}
 .brand small{display:block;color:#9fb0c9;font-size:12px}
@@ -125,7 +126,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 
 <header class="top">
   <div class="top-row">
-    <div class="brand"><div class="logo">ABL</div><div><b>Scan Paket</b><small>ABL Monitoring Center</small></div></div>
+    <div class="brand"><div class="logo"><img src="https://scan.cmclogistics.id/logo-dhs.png" alt="DHS" onload="this.parentNode.classList.add('pakai-img')">DHS</div><div><b>Scan Paket</b><small>DHS Monitoring Center</small></div></div>
     <button class="back" onclick="kembali()">← Monitoring</button>
   </div>
   <div class="status">
@@ -139,7 +140,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
   <!-- LOGIN -->
   <section class="card" id="loginCard" hidden>
     <h3>Buka scanner dari web app</h3>
-    <p style="margin:0 0 12px;color:var(--mut)">Login scanner sekarang memakai akun web app ABL Monitoring Center. Buka web app, login dengan User ID & PIN, lalu ketuk menu <b>Scan Paket</b>. Scanner akan terbuka dan langsung masuk sesuai akunmu.</p>
+    <p style="margin:0 0 12px;color:var(--mut)">Login scanner sekarang memakai akun web app DHS Monitoring Center. Buka web app, login dengan User ID & PIN, lalu ketuk menu <b>Scan Paket</b>. Scanner akan terbuka dan langsung masuk sesuai akunmu.</p>
     <button class="btn full" onclick="kembali()">← Kembali ke web app</button>
     <div class="grid" hidden>
       <label><span>Email</span><input type="email" id="loginEmail" placeholder="nama@abl.com" autocomplete="username"></label>
@@ -279,7 +280,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 const SUPABASE_URL = 'https://joyxxauwqxjmzodnmerb.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpveXh4YXV3cXhqbXpvZG5tZXJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc4NDQzMTcsImV4cCI6MjEwMzQyMDMxN30.9bGCy8QXl-8lG5Pn3ff2m8VoOlfvG77_8ioXSOFyF90';
 
-// Tahap = sama dengan web app ABL Monitoring Center.
+// Tahap = sama dengan web app DHS Monitoring Center.
 // code = milestone di tabel milestone_ref (urutan tidak boleh mundur, boleh lompat).
 const STEPS = [
   { key: 'PICKUP',         label: 'Pickup',   info: 'Barang diambil dari Shopee' },
