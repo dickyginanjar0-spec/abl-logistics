@@ -354,7 +354,7 @@ function sesiBaru() {
 
 setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString('id-ID'); }, 1000);
 
-function kembali() { if (window.opener) window.close(); else history.back(); }
+function kembali() { if (window.opener) { window.close(); return; } if (document.referrer && history.length > 1) history.back(); else location.href = 'https://abl.cmclogistics.id'; }(); }
 
 // ============================================================
 // TAHAP
