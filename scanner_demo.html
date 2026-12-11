@@ -256,15 +256,20 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
       <div id="res"></div>
     </section>
 
-    <!-- FOTO BUKTI TIBA (per LT) -->
+    <!-- FOTO BUKTI TIBA (per LT, bisa banyak LT sekaligus) -->
     <section class="card" id="ftCard" hidden>
-      <h3>📷 Foto bukti tiba per LT</h3>
-      <div style="font-size:12.5px;color:#64748b;margin-bottom:8px">Foto langsung dari kamera, otomatis dicap jam server, GPS, hub &amp; operator, lalu tersimpan ke LT itu.</div>
+      <h3>📷 Foto bukti tiba DC (sah SLA)</h3>
+      <div style="font-size:12.5px;color:#64748b;margin-bottom:8px">Centang semua LT yang ada di 1 mobil, lalu ambil 1 foto. Foto dicap jam server, GPS, hub &amp; operator, tersimpan ke setiap LT, dan LT yang belum tiba otomatis tercatat <b>Tiba DC</b> pada jam foto.</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <button class="btn sec" style="flex:1;padding:9px 10px" onclick="ftMuat(true)">↻ Muat LT hub</button>
+        <button class="btn sec" style="flex:1;padding:9px 10px" onclick="ftPilihSemua()">☑ Pilih semua belum foto</button>
+      </div>
       <div id="ftList"></div>
       <div style="display:flex;gap:8px;margin-top:10px">
-        <input id="ftLt" placeholder="No LT lain (mis. LT0QC81RMV2A1)" style="flex:1;text-transform:uppercase">
-        <button class="btn" style="padding:10px 14px" onclick="fotoLT($('ftLt').value)">📷 Foto</button>
+        <input id="ftLt" placeholder="Tambah No LT (ketik)" style="flex:1;text-transform:uppercase">
+        <button class="btn sec" style="padding:10px 14px" onclick="ftTambahKetik()">+ Tambah</button>
       </div>
+      <button class="btn full" id="ftBtn" style="margin-top:10px" onclick="fotoTerpilih()">📷 Foto untuk LT terpilih</button>
       <input id="ftFile" type="file" accept="image/*" capture="environment" hidden>
       <div class="thumbs" id="ftThumbs"></div>
     </section>
@@ -355,6 +360,7 @@ function toggleHub(h) {
   renderHubs(); renderSesi(); kurangBasi();
   if (STEPS[step].key === 'TRANSIT_IN') muatDatang();
   if (STEPS[step].key === 'DOORING_IN') muatKapal();
+  if (STEPS[step].key === 'SCAN_IN_BATAM') ftMuat();
 }
 // Ringkasan sesi di atas kamera: operator selalu lihat data apa yang ikut tercatat
 function renderSesi() {
@@ -420,7 +426,7 @@ function renderSteps() {
   $('modeInfo').textContent = modeSJ() ? 'scan QR di surat jalan' : 'scan barcode tiap TO';
   $('hubCard').hidden = !(butuhHub() || modeSJ()); $('kurCard').hidden = !(butuhHub() || modeSJ() || k0 === 'SCAN_OUT_TRUCK' || k0 === 'PICKUP');
   $('hubWajib').textContent = butuhHub() ? 'wajib dipilih' : 'opsional';
-  $('ftCard').hidden = k0 !== 'SCAN_IN_BATAM'; if (k0 === 'SCAN_IN_BATAM') renderFt();
+  $('ftCard').hidden = k0 !== 'SCAN_IN_BATAM'; if (k0 === 'SCAN_IN_BATAM') { renderFt(); if (sb && me) ftMuat(); }
   renderHubs(); renderSesi(); kurangBasi();
 }
 // Mode scan per Surat Jalan: 1 QR SJ = semua TO di LT itu tercatat di tahap ini
@@ -1324,28 +1330,64 @@ function beep(ok) {
 // FOTO BUKTI TIBA (dooring / tiba DC / hub) — terikat ke LT
 // Cap foto: jam server, GPS, LT, hub, operator. Tersimpan di bucket foto-tiba + tabel foto_tiba.
 // ============================================================
-let ftData = (() => { try { return JSON.parse(LS.get('fotoTiba') || '[]'); } catch (e) { return []; } })(), ftTarget = '', ftBusy = false;
-function ftSimpan() { ftData = ftData.filter(x => Date.now() - x.t < 2 * 864e5).slice(0, 40); LS.set('fotoTiba', JSON.stringify(ftData)); renderFt(); }
+let ftData = (() => { try { return JSON.parse(LS.get('fotoTiba') || '[]'); } catch (e) { return []; } })(), ftPilih = new Set(), ftTarget = [], ftBusy = false;
+const FT_TAHAP = { SAILING_OUT: 'sailing', DOORING_IN: 'sandar', DOORING_OUT: 'dooring', SCAN_IN_BATAM: 'tiba DC' };
+function ftSimpan() { ftData = ftData.filter(x => Date.now() - x.t < 3 * 864e5).slice(0, 80); LS.set('fotoTiba', JSON.stringify(ftData)); renderFt(); }
+function ftUpsert(lt, o) {
+  lt = String(lt || '').toUpperCase(); if (!lt) return null;
+  let it = ftData.find(x => x.lt === lt);
+  if (!it) { it = { lt: lt, tujuan: '', n: 0, tahap: '', t: Date.now() }; ftData.push(it); }
+  Object.keys(o || {}).forEach(k => { if (o[k] != null && o[k] !== '') it[k] = o[k]; });
+  return it;
+}
 function ftTambah(lt, tujuan, tawar) {
-  lt = String(lt || '').toUpperCase(); if (!lt) return;
-  const ada = ftData.find(x => x.lt === lt);
-  if (ada) { ada.t = Date.now(); if (tujuan) ada.tujuan = tujuan; ftData = [ada].concat(ftData.filter(x => x !== ada)); }
-  else ftData.unshift({ lt: lt, tujuan: tujuan || '', n: 0, t: Date.now() });
-  ftSimpan();
-  if (tawar && $('res')) $('res').insertAdjacentHTML('beforeend', `<button class="btn full" style="margin-top:8px" onclick="fotoLT('${esc(lt)}')">📷 Foto bukti tiba LT ini</button>`);
+  const it = ftUpsert(lt, { tujuan: tujuan, tahap: 'SCAN_IN_BATAM', t: Date.now() }); if (!it) return;
+  if (!it.n) ftPilih.add(it.lt); ftSimpan();
+  if (tawar && $('res')) $('res').insertAdjacentHTML('beforeend', `<button class="btn full" style="margin-top:8px" onclick="fotoLT('${esc(it.lt)}')">📷 Foto bukti tiba LT ini</button>`);
+}
+async function ftMuat(ketuk) {
+  if (!sb || !hubSel.length) { if (ketuk) toast('Pilih hub dulu', 'err'); renderFt(); return; }
+  try {
+    const { data, error } = await sb.rpc('foto_tiba_kandidat', { p_hubs: hubSel });
+    if (error) throw error;
+    (data || []).forEach(r => ftUpsert(r.no_lt, { tujuan: r.tujuan, tahap: r.tahap, n: r.jumlah_foto, t: new Date(r.jam).getTime() }));
+    ftSimpan(); if (ketuk) toast((data || []).length + ' LT dimuat untuk ' + hubSel.join(' + '));
+  } catch (e) { if (ketuk) toast('Gagal muat LT: ' + (e.message || e), 'err'); }
+}
+function ftTerlihat() {
+  const hs = hubSel.map(h => h.toUpperCase());
+  return ftData.filter(x => !hs.length || !x.tujuan || hs.includes(String(x.tujuan).toUpperCase()) || ftPilih.has(x.lt))
+    .sort((a, b) => (a.n ? 1 : 0) - (b.n ? 1 : 0) || b.t - a.t);
+}
+function ftToggle(lt) { ftPilih.has(lt) ? ftPilih.delete(lt) : ftPilih.add(lt); renderFt(); }
+function ftPilihSemua() {
+  const l = ftTerlihat().filter(x => !x.n);
+  if (l.length && l.every(x => ftPilih.has(x.lt))) l.forEach(x => ftPilih.delete(x.lt)); else l.forEach(x => ftPilih.add(x.lt));
+  renderFt();
+}
+function ftTambahKetik() {
+  const v = $('ftLt').value.trim().toUpperCase().split(/[\s,;]+/).filter(Boolean);
+  if (!v.length) return toast('Ketik No LT dulu', 'err');
+  v.forEach(lt => { ftUpsert(lt, { t: Date.now() }); ftPilih.add(lt); }); $('ftLt').value = ''; ftSimpan();
 }
 function renderFt() {
   if (!$('ftList')) return;
-  $('ftList').innerHTML = ftData.length ? ftData.slice(0, 20).map(x => `<div class="kur${x.n ? ' full' : ''}" style="margin-bottom:8px;display:flex;align-items:center;gap:8px">
-      <span style="flex:1"><b>${esc(x.lt)}</b> <small>· ${esc(x.tujuan || '-')}</small><br><small>${x.n ? '✓ ' + x.n + ' foto tersimpan' : 'belum ada foto'}</small></span>
-      <button class="btn${x.n ? ' sec' : ''}" style="padding:8px 12px" onclick="fotoLT('${esc(x.lt)}')">📷 ${x.n ? 'Tambah' : 'Foto'}</button></div>`).join('')
-    : '<small>Belum ada LT yang discan tiba di sesi ini. Scan surat jalan dulu, atau ketik No LT di bawah.</small>';
+  const l = ftTerlihat();
+  $('ftList').innerHTML = l.length ? l.slice(0, 40).map(x => `<label class="kur${x.n ? ' full' : ''}" style="margin-bottom:6px;display:flex;align-items:center;gap:10px;cursor:pointer">
+      <input type="checkbox" ${ftPilih.has(x.lt) ? 'checked' : ''} onchange="ftToggle('${esc(x.lt)}')" style="width:22px;height:22px;flex:none">
+      <span style="flex:1"><b>${esc(x.lt)}</b> <small>· ${esc(x.tujuan || '-')}${x.tahap ? ' · ' + esc(FT_TAHAP[x.tahap] || x.tahap) : ''}</small><br>
+      <small>${x.n ? '✓ ' + x.n + ' foto tersimpan' : 'belum ada foto'}</small></span></label>`).join('')
+    : `<small>${hubSel.length ? 'Belum ada LT untuk hub ini. Ketuk ↻ Muat LT hub, scan surat jalan, atau ketik No LT.' : 'Pilih hub dulu, lalu ketuk ↻ Muat LT hub.'}</small>`;
+  const n = ftPilih.size;
+  $('ftBtn').textContent = n ? '📷 Foto untuk ' + n + ' LT terpilih' : '📷 Centang LT dulu';
+  $('ftBtn').disabled = !n;
 }
-function fotoLT(lt) {
-  lt = String(lt || '').trim().toUpperCase();
-  if (!lt) return toast('Isi / scan No LT dulu', 'err');
+function fotoLT(lt) { ftPilih = new Set([String(lt).toUpperCase()]); renderFt(); fotoTerpilih(); }
+function fotoTerpilih() {
   if (ftBusy) return toast('Foto sebelumnya masih dikirim…', 'err');
-  ftTarget = lt; $('ftFile').click();
+  if (!ftPilih.size) return toast('Centang LT yang ada di mobil ini dulu', 'err');
+  if (!hubSel.length) return toast('Pilih hub dulu', 'err');
+  ftTarget = [...ftPilih]; $('ftFile').click();
 }
 // ===== GPS WAJIB: scan & foto ditolak bila lokasi tidak aktif (kecuali input ketik admin) =====
 let posT = 0, gpsPesan = '';
@@ -1379,59 +1421,142 @@ function gpsSekarang(ketuk) {
     catch (e) { selesai = true; clearTimeout(t); res(pos); }
   });
 }
-function capFoto(file, baris) {
+// Logo DHS kecil untuk cap foto (tertanam, tidak butuh internet)
+const LOGO_CAP = new Image(); LOGO_CAP.src = 'data:image/png;base64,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';
+// Area dooring per tugas operator (untuk label cap foto)
+const FT_AREA = { DOORING_SKP: 'SINGKEP', DOORING_LNG: 'LINGGA', DOORING_TKB: 'TBK', DOORING_KDR: 'KUNDUR' };
+function ftLabel() {
+  const t = (me && me.tugas) || '';
+  if (FT_AREA[t]) return 'DHS DOORING ' + FT_AREA[t];          // operator dooring: label area tetap (TBK = Tanjung Balai Karimun)
+  const area = hubSel.length ? hubSel.join(' + ') : 'KEPRI';
+  return 'DHS ' + (/BATAM/.test(area) ? 'TIBA DC ' : 'DOORING ') + area;
+}
+// Alamat dari GPS (OpenStreetMap). Kalau sinyal lemah / gagal, cap tetap pakai koordinat.
+async function alamatDari(g) {
+  try {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 3500);
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=id&lat=' + g.latitude + '&lon=' + g.longitude, { signal: ac.signal });
+    clearTimeout(t); if (!r.ok) return '';
+    const j = await r.json(), a = j.address || {};
+    const bag = [a.road && (a.road + (a.house_number ? ' No.' + a.house_number : '')), a.village || a.suburb || a.neighbourhood, a.city_district || a.district,
+      a.city || a.town || a.county || a.regency, a.state].filter(Boolean);
+    return [...new Set(bag)].join(', ') || j.display_name || '';
+  } catch (e) { return ''; }
+}
+const kodeFoto = () => { const h = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let k = ''; const r = crypto.getRandomValues(new Uint8Array(12)); r.forEach(x => k += h[x % h.length]); return k; };
+// Bungkus teks ke beberapa baris sesuai lebar
+function bungkus(g, teks, lebar) {
+  const o = []; let b = '';
+  String(teks).split(' ').forEach(w => { const c = b ? b + ' ' + w : w; if (g.measureText(c).width > lebar && b) { o.push(b); b = w; } else b = c; });
+  if (b) o.push(b); return o;
+}
+// Cap gaya Timemark: label area + jam besar, tanggal, alamat, LT, operator, GPS, kode foto, logo DHS
+function capFoto(file, d) {
   return new Promise(res => { const img = new Image(); img.onload = () => {
     const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
-    const f = Math.max(16, Math.round(c.width / 34)), lh = Math.round(f * 1.35), pad = Math.round(f * 0.7);
-    const tinggi = pad * 2 + lh * baris.length;
-    g.fillStyle = 'rgba(0,0,0,0.62)'; g.fillRect(0, c.height - tinggi, c.width, tinggi);
-    g.fillStyle = '#f6d200'; g.fillRect(0, c.height - tinggi, Math.round(f * 0.3), tinggi);
+    const W = c.width, f = Math.max(15, Math.round(W / 40)), lh = Math.round(f * 1.32), pad = Math.round(f * 0.8);
+    const font = (b, ukuran) => (b ? '700 ' : '500 ') + Math.round(ukuran) + 'px "Roboto Condensed","Arial Narrow",system-ui,Arial,sans-serif';
+    const lebarTeks = Math.round(W * 0.66);
+    // susun baris isi
+    g.font = font(true, f * 1.05);
+    const tglTeks = d.jam.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const isi = [{ t: tglTeks, b: true, s: 1.05 }];
+    g.font = font(false, f);
+    bungkus(g, d.alamat || ('GPS ' + d.g.latitude.toFixed(6) + ', ' + d.g.longitude.toFixed(6)), lebarTeks).slice(0, 3).forEach(t => isi.push({ t: t, s: 1 }));
+    g.font = font(true, f);
+    bungkus(g, d.lts.length + ' LT: ' + d.lts.join(', '), lebarTeks).slice(0, 4).forEach(t => isi.push({ t: t, b: true, s: 1, kuning: true }));
+    isi.push({ t: 'Operator ' + d.op + (d.nama ? ' (' + d.nama + ')' : ''), s: 0.92 });
+    isi.push({ t: 'GPS ' + d.g.latitude.toFixed(6) + ', ' + d.g.longitude.toFixed(6) + (d.g.accuracy ? ' ±' + Math.round(d.g.accuracy) + ' m' : ''), s: 0.85 });
+    const tagH = Math.round(f * 2.3), garisX = pad + Math.round(f * 0.15);
+    const isiH = isi.reduce((a, x) => a + lh * x.s, 0), kodeH = Math.round(lh * 1.25);
+    const total = pad + tagH + Math.round(f * 0.5) + isiH + Math.round(f * 0.4) + kodeH + pad;
+    let y = c.height - total;
+    // logo DHS besar di pojok kanan atas (seperti Timemark)
+    if (LOGO_CAP.complete && LOGO_CAP.naturalWidth) {
+      const lgW = Math.round(W * 0.27), lgH = Math.round(lgW * LOGO_CAP.naturalHeight / LOGO_CAP.naturalWidth), m = Math.round(W * 0.025);
+      g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = Math.round(f * 0.6);
+      g.drawImage(LOGO_CAP, W - m - lgW, m, lgW, lgH); g.shadowBlur = 0; g.shadowColor = 'transparent';
+    }
+    // latar gelap bertahap supaya teks terbaca di foto terang
+    const gr = g.createLinearGradient(0, y - f * 2, 0, c.height); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.18, 'rgba(0,0,0,0.5)'); gr.addColorStop(1, 'rgba(0,0,0,0.72)');
+    g.fillStyle = gr; g.fillRect(0, y - f * 2, W, total + f * 2);
+    y += pad;
+    // label area (kuning) + jam besar (putih)
+    g.textBaseline = 'middle';
+    g.font = font(true, f * 1.15); const tag = d.tag, tw = g.measureText(tag).width + f * 1.2;
+    g.font = font(true, f * 2.1); const jamT = d.jam.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace('.', ':'), jw = g.measureText(jamT).width + f * 1.2;
+    const r = Math.round(f * 0.35);
+    const kotak = (x, w, warna) => { g.fillStyle = warna; g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, tagH, r); else g.rect(x, y, w, tagH); g.fill(); };
+    kotak(pad, tw + jw + f * 0.4, 'rgba(255,255,255,0.95)'); kotak(pad + f * 0.2, tw, '#f6d200');
+    g.fillStyle = '#111'; g.font = font(true, f * 1.15); g.fillText(tag, pad + f * 0.8, y + tagH / 2);
+    g.fillStyle = '#0b2a6b'; g.font = font(true, f * 2.1); g.fillText(jamT, pad + f * 0.2 + tw + f * 0.6, y + tagH / 2 + f * 0.08);
+    y += tagH + Math.round(f * 0.5);
+    // garis kuning + isi
+    g.fillStyle = '#f6d200'; g.fillRect(garisX, y, Math.max(3, Math.round(f * 0.2)), isiH);
     g.textBaseline = 'top';
-    baris.forEach((t, i) => {
-      g.font = (i === 0 ? '700 ' + Math.round(f * 1.25) : (i === 1 ? '700 ' : '500 ') + f) + 'px system-ui,Arial,sans-serif';
-      g.fillStyle = i === 0 ? '#f6d200' : '#ffffff';
-      g.fillText(t, pad + Math.round(f * 0.4), c.height - tinggi + pad + i * lh - (i === 0 ? Math.round(f * 0.15) : 0), c.width - pad * 2);
-    });
-    c.toBlob(b => res(b), 'image/jpeg', 0.82); URL.revokeObjectURL(img.src); };
+    isi.forEach(x => { g.font = font(x.b, f * x.s); g.fillStyle = x.kuning ? '#ffe45c' : '#fff'; g.fillText(x.t, garisX + f * 0.9, y + (lh * x.s - f * x.s) / 2); y += lh * x.s; });
+    y += Math.round(f * 0.4);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(pad, y, lebarTeks * 0.75, 1); y += Math.round(f * 0.3);
+    g.font = font(false, f * 0.9); g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.fillText('🛡 Kode Foto: ', pad, y); const kx = pad + g.measureText('🛡 Kode Foto: ').width;
+    g.font = font(true, f * 0.9); g.fillText(d.kode, kx, y);
+    g.font = font(false, f * 0.8); g.textAlign = 'right'; g.fillText('DHS Monitoring Center', W - pad, y + f * 0.05); g.textAlign = 'left';
+    c.toBlob(b => res(b), 'image/jpeg', 0.84); URL.revokeObjectURL(img.src); };
     img.onerror = () => res(null); img.src = URL.createObjectURL(file); });
 }
 async function kirimFotoTiba(file) {
-  const lt = ftTarget; if (!file || !lt) return;
+  const lts = ftTarget.slice(); if (!file || !lts.length) return;
   const op = $('operatorId').value.trim().toUpperCase();
   if (!op) return toast('Isi Operator ID dulu', 'err');
-  ftBusy = true; toast('Menyiapkan foto ' + lt + '…');
+  ftBusy = true; $('ftBtn').disabled = true; $('ftBtn').textContent = 'Menyiapkan foto…';
   try {
-    const { data: m, error: e1 } = await sb.rpc('foto_tiba_mulai', { p_no_lt: lt });
+    const { data: m, error: e1 } = await sb.rpc('foto_tiba_mulai_banyak', { p_lts: lts });
     if (e1) throw e1;
-    if (!m || !m.ok) throw new Error((m && m.pesan) || 'LT tidak ditemukan');
+    if (!m.lts.length) throw new Error('LT tidak ada di master: ' + m.salah.join(', '));
+    if (m.salah.length) toast('Dilewati (tidak ada di master): ' + m.salah.join(', '), 'err');
     const g = gpsSegar() || await gpsSekarang(true), jam = new Date(m.jam);
     if (!g) throw new Error(gpsPesan || 'Aktifkan GPS dulu — foto tanpa lokasi tidak diterima');
     const jamTeks = jam.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/\./g, ':') + ' WIB';
-    const hub = hubSel.join(' + ');
-    const blob = await capFoto(file, [
-      jamTeks,
-      m.no_lt + ' · ' + (m.tujuan || '-'),
-      'Tiba DC/Hub' + (hub ? ' ' + hub : '') + ' · Operator ' + op + (me && me.nama ? ' (' + me.nama + ')' : ''),
-      'GPS ' + g.latitude.toFixed(6) + ', ' + g.longitude.toFixed(6) + (g.accuracy ? ' ±' + Math.round(g.accuracy) + ' m' : ''),
-      'DHS Monitoring Center'
-    ]);
+    const hub = hubSel.join(' + '), daftar = m.lts.map(x => x.no_lt), kode = kodeFoto();
+    $('ftBtn').textContent = 'Membaca alamat…';
+    const alamat = await alamatDari(g);
+    const blob = await capFoto(file, { tag: ftLabel(), jam: jam, alamat: alamat, lts: daftar, op: op, nama: me && me.nama, g: g, kode: kode });
     if (!blob) throw new Error('Foto tidak bisa dibaca');
-    const path = tglLokal(jam) + '/' + m.no_lt + '/' + jam.getTime() + '-' + Math.random().toString(36).slice(2, 7) + '.jpg';
-    toast('Mengirim foto…');
+    const path = tglLokal(jam) + '/' + (daftar.length === 1 ? daftar[0] : 'MASAL') + '/' + jam.getTime() + '-' + kode + '.jpg';
+    $('ftBtn').textContent = 'Mengirim foto…';
     const { error: e2 } = await sb.storage.from('foto-tiba').upload(path, blob, { contentType: 'image/jpeg' });
     if (e2) throw e2;
-    const { data: r, error: e3 } = await sb.rpc('simpan_foto_tiba', { p_no_lt: m.no_lt, p_path: path, p_hub: hub, p_operator: op,
-      p_lat: g ? g.latitude : null, p_lng: g ? g.longitude : null, p_device: navigator.userAgent.substring(0, 80), p_jam: m.jam });
+    const { data: r, error: e3 } = await sb.rpc('simpan_foto_tiba_banyak', { p_lts: daftar, p_path: path, p_hub: hub, p_operator: op,
+      p_lat: g.latitude, p_lng: g.longitude, p_device: navigator.userAgent.substring(0, 80), p_jam: m.jam });
     if (e3) throw e3;
-    const it = ftData.find(x => x.lt === m.no_lt);
-    if (it) it.n = r.jumlah; else ftData.unshift({ lt: m.no_lt, tujuan: m.tujuan || '', n: r.jumlah, t: Date.now() });
-    ftSimpan(); $('ftLt').value = '';
-    $('ftThumbs').insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(blob)}" title="${esc(m.no_lt)}">`);
-    beep(true); toast('✓ Foto tersimpan ke ' + m.no_lt + ' (' + r.jumlah + ' foto)');
+    // LT yang belum tercatat tiba: catat Tiba DC pada jam foto (per surat jalan)
+    $('ftBtn').textContent = 'Mencatat Tiba DC…';
+    let tiba = 0; const gagalTiba = [];
+    for (const x of m.lts) {
+      const it = ftData.find(y => y.lt === x.no_lt);
+      if (it && it.tahap === 'SCAN_IN_BATAM') continue;
+      try {
+        const { data: t, error: et } = await sb.rpc('scan_lt', { p_no_lt: x.no_lt, p_milestone: 'SCAN_IN_BATAM', p_operator: op, p_hubs: hubSel,
+          p_kapal: null, p_nopol: normNp($('nopol').value) || null, p_driver: $('driverName').value.trim().toUpperCase() || null,
+          p_lat: g.latitude, p_lng: g.longitude, p_device: '[FOTO TIBA] ' + navigator.userAgent.substring(0, 50) });
+        if (et) throw et;
+        if (t.status === 'MISSROUTE') gagalTiba.push(x.no_lt + ' (salah tujuan: ' + (t.tujuan || '?') + ')');
+        else if (t.status === 'TIDAK_ADA_DI_MASTER') gagalTiba.push(x.no_lt + ' (tidak ada di master)');
+        else { tiba++; ftUpsert(x.no_lt, { tahap: 'SCAN_IN_BATAM' }); }
+      } catch (e) { gagalTiba.push(x.no_lt + ' (' + (e.message || e) + ')'); }
+    }
+    m.lts.forEach(x => ftUpsert(x.no_lt, { tujuan: x.tujuan, n: (r.jumlah || {})[x.no_lt] || 1 }));
+    ftPilih.clear(); ftSimpan();
+    $('ftThumbs').insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(blob)}" title="${esc(daftar.join(', '))}">`);
+    hist.unshift({ code: '📷 FOTO TIBA · ' + daftar.length + ' LT', lt: daftar.join(', '), step: 'Tiba DC · ' + hub, t: new Date() }); renderHist();
+    $('resCard').hidden = false; $('res').className = 'res ' + (gagalTiba.length ? 'warn' : 'ok');
+    $('res').innerHTML = `<b class="code">📷 Foto tiba tersimpan</b>${esc(jamTeks)} · ${daftar.length} LT · kode ${esc(kode)}${tiba ? ` · ${tiba} LT dicatat Tiba DC` : ''}
+      <div style="margin-top:6px;font-size:12.5px">${daftar.map(esc).join(', ')}</div>${gagalTiba.length ? `<div style="margin-top:6px">⚠ Belum tercatat tiba: ${gagalTiba.map(esc).join('; ')}</div>` : ''}`;
+    beep(!gagalTiba.length); toast('✓ Foto tersimpan ke ' + daftar.length + ' LT'); kurangNanti();
   } catch (e) { beep(false); toast('Foto gagal: ' + (e.message || e), 'err'); }
-  finally { ftBusy = false; }
+  finally { ftBusy = false; renderFt(); }
 }
 window.addEventListener('DOMContentLoaded', () => { try { $('ftFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; kirimFotoTiba(f); }; renderFt(); } catch (e) {} });
 
