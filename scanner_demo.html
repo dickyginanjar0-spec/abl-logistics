@@ -411,7 +411,7 @@ function renderSteps() {
 const SJ_STEPS = ['TRANSIT_IN', 'SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'];
 let sjMode = LS.get('modeSJ') === '1';
 const modeSJ = () => sjMode && SJ_STEPS.includes(STEPS[step].key);
-function setMode(v) { sjMode = v; LS.set('modeSJ', v ? '1' : ''); renderSteps(); }
+function setMode(v) { sjMode = v; LS.set('modeSJ', v ? '1' : ''); hubSel = hubSel.filter(h => hubBoleh().includes(h)); LS.set('hubs', hubSel.join('|')); renderSteps(); }
 function setStep(i) { if (!bolehStep(STEPS[i].key)) return; step = i; LS.set('step', i); renderSteps(); }
 
 // ============================================================
@@ -466,7 +466,9 @@ const TUGAS_HUB = { // hub yang boleh dipilih; 1 hub = langsung terkunci
 let isAdmin = false, me = null;
 // ADMIN/SEMUA = semua tahap; tugas tidak dikenal = tidak ada tahap
 const bolehStep = k => !me || (me.tugas in TUGAS_STEP ? (TUGAS_STEP[me.tugas] === null || TUGAS_STEP[me.tugas].includes(k)) : false);
-const hubBoleh = () => (me && TUGAS_HUB[me.tugas]) || HUBS;
+// Transit & sailing: LT Batam hanya boleh discan PER SURAT JALAN (tidak scan TO). Hub BATAM muncul untuk tim transit
+// hanya saat mode Per Surat Jalan aktif.
+const hubBoleh = () => { const h = (me && TUGAS_HUB[me.tugas]) || HUBS; return (me && me.tugas === 'TRANSIT_KEPRI' && modeSJ()) ? h.concat(['BATAM']) : h; };
 async function masuk(email) {
   try { const { data } = await sb.rpc('saya'); me = data; } catch (e) { me = null; }
   if (!me || !me.aktif || !STEPS.some(x => bolehStep(x.key))) {
