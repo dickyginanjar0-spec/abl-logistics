@@ -232,7 +232,7 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
     </section>
 
     <!-- KAMERA -->
-    <section class="card">
+    <section class="card" id="camCard">
       <h3>Scan barcode TO <small id="stepLabel" style="color:var(--pri-d);font-weight:800"></small></h3>
       <div class="sesi" id="sesiInfo"></div>
       <div class="vf" id="vf">
@@ -259,7 +259,10 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
     <!-- FOTO BUKTI TIBA (per LT, bisa banyak LT sekaligus) -->
     <section class="card" id="ftCard" hidden>
       <h3>📷 Foto bukti tiba DC (sah SLA)</h3>
-      <div style="font-size:12.5px;color:#64748b;margin-bottom:8px">Centang semua LT yang ada di 1 mobil, lalu ambil 1 foto. Foto dicap jam server, GPS, hub &amp; operator, tersimpan ke setiap LT, dan LT yang belum tiba otomatis tercatat <b>Tiba DC</b> pada jam foto.</div>
+      <div style="font-size:12.5px;color:#64748b;margin-bottom:8px">Di tahap ini <b>tidak perlu scan</b>. Pilih armada yang tiba &rarr; LT di armada itu tercentang otomatis &rarr; ambil 1 foto. Jam foto (jam server) = jam <b>Tiba DC</b> resmi.</div>
+      <label style="display:block;margin-bottom:10px"><span style="font-size:12.5px;font-weight:700">1. Armada yang tiba</span>
+        <select id="ftArmada" onchange="ftPilihArmada()" style="margin-top:4px"><option value="">— pilih armada (nopol) —</option></select></label>
+      <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">2. LT di armada ini</div>
       <div style="display:flex;gap:8px;margin-bottom:8px">
         <button class="btn sec" style="flex:1;padding:9px 10px" onclick="ftMuat(true)">↻ Muat LT hub</button>
         <button class="btn sec" style="flex:1;padding:9px 10px" onclick="ftPilihSemua()">☑ Pilih semua belum foto</button>
@@ -269,7 +272,8 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
         <input id="ftLt" placeholder="Tambah No LT (ketik)" style="flex:1;text-transform:uppercase">
         <button class="btn sec" style="padding:10px 14px" onclick="ftTambahKetik()">+ Tambah</button>
       </div>
-      <button class="btn full" id="ftBtn" style="margin-top:10px" onclick="fotoTerpilih()">📷 Foto untuk LT terpilih</button>
+      <div style="font-size:12.5px;font-weight:700;margin:12px 0 0">3. Ambil foto</div>
+      <button class="btn full" id="ftBtn" style="margin-top:6px;padding:16px;font-size:16px" onclick="fotoTerpilih()">📷 Foto untuk LT terpilih</button>
       <input id="ftFile" type="file" accept="image/*" capture="environment" hidden>
       <div class="thumbs" id="ftThumbs"></div>
     </section>
@@ -427,6 +431,9 @@ function renderSteps() {
   $('hubCard').hidden = !(butuhHub() || modeSJ()); $('kurCard').hidden = !(butuhHub() || modeSJ() || k0 === 'SCAN_OUT_TRUCK' || k0 === 'PICKUP');
   $('hubWajib').textContent = butuhHub() ? 'wajib dipilih' : 'opsional';
   $('ftCard').hidden = k0 !== 'SCAN_IN_BATAM'; if (k0 === 'SCAN_IN_BATAM') { renderFt(); if (sb && me) ftMuat(); }
+  // Tiba DC: 1 tahap = 1 kamera (foto). Kamera scan & pilihan cara scan disembunyikan.
+  const tiba = k0 === 'SCAN_IN_BATAM';
+  $('camCard').hidden = tiba; if (tiba) { $('modeCard').hidden = true; $('kurCard').hidden = true; $('lmCard').hidden = true; $('driverWrap').hidden = true; $('nopolWrap').hidden = true; $('sesiTripWrap').hidden = true; if (camOn) stopCamera(); }
   renderHubs(); renderSesi(); kurangBasi();
 }
 // Mode scan per Surat Jalan: 1 QR SJ = semua TO di LT itu tercatat di tahap ini
@@ -580,6 +587,7 @@ async function kirim(barcode) {
     const { data: ses } = await sb.auth.getSession();
     if (!ses || !ses.session) { gagal(barcode, 'Sesi login habis, login ulang'); $('app').hidden = true; $('loginCard').hidden = false; return; }
     if (!manual && !gpsSegar()) { const g = await gpsSekarang(); if (!g) return gagal(barcode, gpsPesan || 'Aktifkan GPS dulu — scan tanpa lokasi tidak diterima'); }
+    if (STEPS[step].key === 'DOORING_IN' && !normNp($('nopol').value)) return gagal(barcode, 'Isi NOPOL armada dooring dulu — dipakai untuk foto tiba per armada');
     if (modeSJ()) return await kirimSJ(barcode, operatorId, manual);
     if (s.key === 'SCAN_OUT_TRUCK') return await kirimTruk(barcode, operatorId, manual);
     if (s.key === 'TRANSIT_IN') return await kirimTransit(barcode, operatorId, manual);
@@ -1351,13 +1359,36 @@ async function ftMuat(ketuk) {
     const { data, error } = await sb.rpc('foto_tiba_kandidat', { p_hubs: hubSel });
     if (error) throw error;
     (data || []).forEach(r => ftUpsert(r.no_lt, { tujuan: r.tujuan, tahap: r.tahap, n: r.jumlah_foto, t: new Date(r.jam).getTime() }));
-    ftSimpan(); if (ketuk) toast((data || []).length + ' LT dimuat untuk ' + hubSel.join(' + '));
+    ftSimpan(); ftMuatArmada(); if (ketuk) toast((data || []).length + ' LT dimuat untuk ' + hubSel.join(' + '));
   } catch (e) { if (ketuk) toast('Gagal muat LT: ' + (e.message || e), 'err'); }
 }
 function ftTerlihat() {
   const hs = hubSel.map(h => h.toUpperCase());
   return ftData.filter(x => !hs.length || !x.tujuan || hs.includes(String(x.tujuan).toUpperCase()) || ftPilih.has(x.lt))
     .sort((a, b) => (a.n ? 1 : 0) - (b.n ? 1 : 0) || b.t - a.t);
+}
+let ftArm = [], ftNopol = '';
+async function ftMuatArmada() {
+  if (!sb || !hubSel.length) { ftArm = []; renderArmada(); return; }
+  try { const { data, error } = await sb.rpc('foto_tiba_armada', { p_hubs: hubSel }); if (error) throw error; ftArm = data || []; }
+  catch (e) { ftArm = []; }
+  renderArmada();
+}
+function renderArmada() {
+  const el = $('ftArmada'); if (!el) return;
+  const cur = el.value;
+  el.innerHTML = '<option value="">— pilih armada (nopol) —</option>' + ftArm.map((a, i) => `<option value="${i}">${esc(a.nopol === '-' ? 'Tanpa nopol' : a.nopol)}${a.driver ? ' · ' + esc(a.driver) : ''} · ${a.lts.length} LT · ${a.to} TO</option>`).join('')
+    + '<option value="manual">Pilih LT manual (armada tidak ada di daftar)</option>';
+  if ([...el.options].some(o => o.value === cur)) el.value = cur;
+}
+function ftPilihArmada() {
+  const v = $('ftArmada').value;
+  if (v === '' || v === 'manual') { ftNopol = ''; if (v === 'manual') toast('Centang LT yang ada di armada ini secara manual'); renderFt(); return; }
+  const a = ftArm[+v]; if (!a) return;
+  ftNopol = a.nopol === '-' ? '' : a.nopol;
+  ftPilih = new Set();
+  a.lts.forEach(x => { ftUpsert(x.no_lt, { tujuan: x.tujuan, tahap: 'DOORING_IN', t: Date.now() }); ftPilih.add(String(x.no_lt).toUpperCase()); });
+  ftSimpan(); toast(a.lts.length + ' LT armada ' + (ftNopol || 'tanpa nopol') + ' tercentang');
 }
 function ftToggle(lt) { ftPilih.has(lt) ? ftPilih.delete(lt) : ftPilih.add(lt); renderFt(); }
 function ftPilihSemua() {
@@ -1467,7 +1498,7 @@ function capFoto(file, d) {
     bungkus(g, d.alamat || ('GPS ' + d.g.latitude.toFixed(6) + ', ' + d.g.longitude.toFixed(6)), lebarTeks).slice(0, 3).forEach(t => isi.push({ t: t, s: 1 }));
     g.font = font(true, f);
     bungkus(g, d.lts.length + ' LT: ' + d.lts.join(', '), lebarTeks).slice(0, 4).forEach(t => isi.push({ t: t, b: true, s: 1, kuning: true }));
-    isi.push({ t: 'Operator ' + d.op + (d.nama ? ' (' + d.nama + ')' : ''), s: 0.92 });
+    isi.push({ t: (d.nopol ? 'Armada ' + d.nopol + ' · ' : '') + 'Operator ' + d.op + (d.nama ? ' (' + d.nama + ')' : ''), s: 0.92 });
     isi.push({ t: 'GPS ' + d.g.latitude.toFixed(6) + ', ' + d.g.longitude.toFixed(6) + (d.g.accuracy ? ' ±' + Math.round(d.g.accuracy) + ' m' : ''), s: 0.85 });
     const tagH = Math.round(f * 2.3), garisX = pad + Math.round(f * 0.15);
     const isiH = isi.reduce((a, x) => a + lh * x.s, 0), kodeH = Math.round(lh * 1.25);
@@ -1522,7 +1553,7 @@ async function kirimFotoTiba(file) {
     const hub = hubSel.join(' + '), daftar = m.lts.map(x => x.no_lt), kode = kodeFoto();
     $('ftBtn').textContent = 'Membaca alamat…';
     const alamat = await alamatDari(g);
-    const blob = await capFoto(file, { tag: ftLabel(), jam: jam, alamat: alamat, lts: daftar, op: op, nama: me && me.nama, g: g, kode: kode });
+    const blob = await capFoto(file, { tag: ftLabel(), jam: jam, alamat: alamat, lts: daftar, op: op, nama: me && me.nama, g: g, kode: kode, nopol: ftNopol });
     if (!blob) throw new Error('Foto tidak bisa dibaca');
     const path = tglLokal(jam) + '/' + (daftar.length === 1 ? daftar[0] : 'MASAL') + '/' + jam.getTime() + '-' + kode + '.jpg';
     $('ftBtn').textContent = 'Mengirim foto…';
@@ -1539,7 +1570,7 @@ async function kirimFotoTiba(file) {
       if (it && it.tahap === 'SCAN_IN_BATAM') continue;
       try {
         const { data: t, error: et } = await sb.rpc('scan_lt', { p_no_lt: x.no_lt, p_milestone: 'SCAN_IN_BATAM', p_operator: op, p_hubs: hubSel,
-          p_kapal: null, p_nopol: normNp($('nopol').value) || null, p_driver: $('driverName').value.trim().toUpperCase() || null,
+          p_kapal: null, p_nopol: ftNopol || normNp($('nopol').value) || null, p_driver: $('driverName').value.trim().toUpperCase() || null,
           p_lat: g.latitude, p_lng: g.longitude, p_device: '[FOTO TIBA] ' + navigator.userAgent.substring(0, 50) });
         if (et) throw et;
         if (t.status === 'MISSROUTE') gagalTiba.push(x.no_lt + ' (salah tujuan: ' + (t.tujuan || '?') + ')');
@@ -1548,7 +1579,7 @@ async function kirimFotoTiba(file) {
       } catch (e) { gagalTiba.push(x.no_lt + ' (' + (e.message || e) + ')'); }
     }
     m.lts.forEach(x => ftUpsert(x.no_lt, { tujuan: x.tujuan, n: (r.jumlah || {})[x.no_lt] || 1 }));
-    ftPilih.clear(); ftSimpan();
+    ftPilih.clear(); ftSimpan(); $('ftArmada').value = ''; ftNopol = ''; ftMuatArmada();
     $('ftThumbs').insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(blob)}" title="${esc(daftar.join(', '))}">`);
     hist.unshift({ code: '📷 FOTO TIBA · ' + daftar.length + ' LT', lt: daftar.join(', '), step: 'Tiba DC · ' + hub, t: new Date() }); renderHist();
     $('resCard').hidden = false; $('res').className = 'res ' + (gagalTiba.length ? 'warn' : 'ok');
