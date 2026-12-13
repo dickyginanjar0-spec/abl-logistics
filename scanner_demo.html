@@ -645,6 +645,11 @@ async function kirim(barcode) {
       ({ error } = await sb.from('scan_events').insert(payload));
     }
     if (error && /scan_events_barcode_fkey|foreign key/i.test(error.message)) return await luarMaster(barcode, s.key, { kapal: payload.kapal, nopol: payload.nopol }, manual);
+    if (error && /BELUM_TAHAP_SEBELUM|BELUM_TRANSIT|BELUM_SAILING/.test(error.message)) {
+      const m = error.message.match(/belum discan ([^.]+)\./); let lt = null;
+      try { const { data: c } = await sb.rpc('cek_tahap_sebelum', { p_barcode: barcode, p_milestone: s.key }); lt = c && c.no_lt; } catch (e) {}
+      return alarmTahap(barcode, lt, m ? m[1] : 'tahap sebelumnya', s.key);
+    }
     if (error) {
       const sudah = /sudah di milestone/i.test(error.message);
       return gagal(barcode, sudah ? 'Sudah pernah discan di tahap ini atau tahap sesudahnya' : error.message, sudah ? 'warn' : 'bad');
@@ -814,6 +819,7 @@ async function kirimTruk(barcode, operatorId, manual) {
     hubSel = []; return;
   }
   if (r.status === 'SUDAH') return gagal(barcode, 'Sudah pernah discan naik truk', 'warn');
+  if (r.status === 'BELUM_TAHAP') return alarmTahap(barcode, r.no_lt, r.label, 'SCAN_OUT_TRUCK');
   beep(true); flash('ok');
   const info = await ltInfo(barcode, 'SCAN_OUT_TRUCK');
   tampil('ok', barcode, info, 'Trucking · trip ' + t.no_trip);
@@ -1115,14 +1121,41 @@ async function kirimSJ(raw, operatorId, manual) {
   if (error) return gagal(lt, error.message);
   if (r.status === 'TIDAK_ADA_DI_MASTER') return gagal(lt, 'Surat jalan ' + lt + ' belum ada di master — upload SJ dulu / cek ke admin');
   if (r.status === 'MISSROUTE') return alarmMissroute(lt, r.no_lt, r.tujuan, true);
+  if (r.status === 'KURANG' && !r.baru) return alarmTahap(r.no_lt, r.no_lt, r.belum_tahap || 'tahap sebelumnya', s.key, (r.belum || []).length);
   const sudah = r.status === 'SUDAH';
-  beep(!sudah); flash(sudah ? 'err' : 'ok');
-  $('resCard').hidden = false; $('res').className = 'res ' + (sudah ? 'warn' : 'ok');
-  $('res').innerHTML = `<b class="code">${esc(r.no_lt)}</b>${sudah ? '⚠ Surat jalan ini sudah pernah discan di tahap ini' : '✓ Tersimpan · ' + esc(s.label)}
+  beep(!sudah && r.status !== 'KURANG'); flash(sudah || r.status === 'KURANG' ? 'err' : 'ok');
+  $('resCard').hidden = false; $('res').className = 'res ' + (sudah || r.status === 'KURANG' ? 'warn' : 'ok');
+  $('res').innerHTML = `<b class="code">${esc(r.no_lt)}</b>${sudah ? '⚠ Surat jalan ini sudah pernah discan di tahap ini' : '✓ Tersimpan · ' + esc(s.label)}${r.status === 'KURANG' ? `<div style="margin-top:6px">⛔ <b>${nf.format((r.belum || []).length)} TO ditahan</b> — belum discan ${esc(r.belum_tahap || 'tahap sebelumnya')}. Pisahkan & hubungi admin.</div>` : ''}
     <div style="margin-top:6px">${esc(r.tujuan || '-')} · <b>${nf.format(r.total_to)} TO</b>${r.baru ? ` · ${nf.format(r.baru)} TO baru dicatat` : ''}${r.sudah && r.baru ? ` · ${nf.format(r.sudah)} TO sudah lebih dulu` : ''}</div>`;
   hist.unshift({ code: r.no_lt, lt: (r.tujuan || '') + ' · ' + r.total_to + ' TO' + (sudah ? ' (ulang)' : ''), step: s.label + ' · SJ', t: new Date() }); renderHist();
   if (s.key === 'SCAN_IN_BATAM') ftTambah(r.no_lt, r.tujuan, true);
   kurangNanti();
+}
+
+// ============================================================
+// KUNCI ESTAFET: karung belum discan di tahap sebelumnya -> ditolak, admin bisa beri izin lewat
+// ============================================================
+function alarmTahap(code, noLt, label, milestone, jml) {
+  beep(false); flash('err');
+  $('resCard').hidden = false; $('res').className = 'res bad';
+  const admin = me && me.role === 'admin';
+  $('res').innerHTML = `<b class="code">${esc(code)}</b>⛔ <b>BELUM SCAN ${esc(String(label).toUpperCase())}</b>${jml ? ` · ${nf.format(jml)} TO` : ''}
+    <div style="margin-top:6px">${noLt ? esc(noLt) + ' · ' : ''}Karung ini belum lewat tahap <b>${esc(label)}</b>. <b>Pisahkan, jangan dimuat</b>, lalu hubungi admin.</div>
+    ${admin ? `<div style="margin-top:10px;display:grid;gap:6px">
+      <input id="izAlasan" placeholder="Alasan izin lewat (wajib)">
+      <div style="display:flex;gap:6px"><button class="btn" style="flex:1;padding:9px" onclick="beriIzin('${esc(code)}','',${JSON.stringify(milestone).replace(/"/g, '&quot;')})">Izinkan karung ini</button>
+      ${noLt ? `<button class="btn sec" style="flex:1;padding:9px" onclick="beriIzin('','${esc(noLt)}',${JSON.stringify(milestone).replace(/"/g, '&quot;')})">Izinkan 1 LT</button>` : ''}</div>
+      <small>Berlaku 3 hari. Setelah izin, scan ulang karungnya.</small></div>` : ''}`;
+  toast('Belum scan ' + label + ' — pisahkan & hubungi admin', 'err');
+  hist.unshift({ code: code, lt: (noLt || '') + ' · DITAHAN', step: 'Belum ' + label, t: new Date() }); renderHist();
+}
+async function beriIzin(barcode, noLt, milestone) {
+  const alasan = ($('izAlasan') && $('izAlasan').value || '').trim();
+  if (!alasan) return toast('Isi alasan izin dulu', 'err');
+  const { error } = await sb.rpc('izinkan_lewat', { p_barcode: barcode || null, p_no_lt: noLt || null, p_milestone: milestone, p_alasan: alasan });
+  if (error) return toast('Izin gagal: ' + error.message, 'err');
+  toast('✓ Izin diberikan untuk ' + (noLt || barcode) + '. Scan ulang sekarang.');
+  $('res').className = 'res warn'; $('res').insertAdjacentHTML('beforeend', '<div style="margin-top:8px"><b>✓ Izin lewat tercatat.</b> Scan ulang karungnya.</div>');
 }
 
 // ============================================================
