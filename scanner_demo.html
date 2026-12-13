@@ -165,7 +165,35 @@ input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3
 
   <div id="app" hidden>
     <!-- TAHAP -->
-    <section class="card">
+    <!-- MODE KIRIM / RETURN -->
+    <section class="card" id="rtModeCard" hidden>
+      <div class="ms" style="grid-template-columns:1fr 1fr">
+        <button id="mdKirim" onclick="setRtMode(false)"><i>&#8594;</i>Kirim</button>
+        <button id="mdRetur" onclick="setRtMode(true)"><i>&#8617;</i>Return</button>
+      </div>
+    </section>
+
+    <!-- RETURN (Lingga/Singkep -> Kosambi DC) -->
+    <section class="card" id="rtCard" hidden>
+      <h3>&#8617; Return <small id="rtInfo"></small></h3>
+      <div class="ms" id="rtGrid"></div>
+      <label id="rtOriginWrap" hidden style="display:block;margin-top:10px"><span>Origin return</span>
+        <select id="rtOrigin" onchange="LS.set('rtOrigin', this.value); renderRt()"><option value="SINGKEP">SINGKEP</option><option value="LINGGA">LINGGA</option></select></label>
+      <div class="sesi" id="rtLtBox" style="margin:10px 0 0"></div>
+      <label id="rtKapalWrap" hidden style="display:block;margin-top:10px"><span>Nama kapal *</span><input id="rtKapal" class="up" list="dlKapal" placeholder="KM HARAPAN 5" autocomplete="off"></label>
+      <label id="rtNopolWrap" hidden style="display:block;margin-top:10px"><span>Nopol fuso arah JKT *</span><input id="rtNopol" class="up" list="dlArmada" placeholder="BH 8367 HN" autocomplete="off"></label>
+      <button class="btn full" id="rtFotoSjBtn" hidden style="margin-top:10px" onclick="rtFotoSj()">&#128247; Foto SJ return (bukti serah terima)</button>
+      <div id="rtTibaBox" hidden style="margin-top:10px">
+        <label style="display:block"><span style="font-size:12.5px;font-weight:700">1. Armada fuso yang tiba</span>
+          <select id="rtArmada" onchange="rtPilihArmada()" style="margin-top:4px"><option value="">— pilih armada —</option></select></label>
+        <div id="rtTibaList" style="margin-top:8px"></div>
+        <button class="btn full" id="rtTibaBtn" style="margin-top:8px;padding:16px;font-size:16px" onclick="rtFotoTiba()">&#128247; Foto tiba Kosambi</button>
+      </div>
+      <input id="rtFile" type="file" accept="image/*" capture="environment" hidden>
+      <div class="thumbs" id="rtThumbs"></div>
+    </section>
+
+    <section class="card" id="msCard">
       <h3>Tahap scan <small id="msInfo"></small></h3>
       <div class="ms" id="msGrid"></div>
     </section>
@@ -435,6 +463,7 @@ function renderSteps() {
   const tiba = k0 === 'SCAN_IN_BATAM';
   $('camCard').hidden = tiba; if (tiba) { $('modeCard').hidden = true; $('kurCard').hidden = true; $('lmCard').hidden = true; $('driverWrap').hidden = true; $('nopolWrap').hidden = true; $('sesiTripWrap').hidden = true; if (camOn) stopCamera(); }
   renderHubs(); renderSesi(); kurangBasi();
+  renderRt();
 }
 // Mode scan per Surat Jalan: 1 QR SJ = semua TO di LT itu tercatat di tahap ini
 const SJ_STEPS = ['TRANSIT_IN', 'SAILING_OUT', 'DOORING_IN', 'SCAN_IN_BATAM'];
@@ -587,6 +616,7 @@ async function kirim(barcode) {
     const { data: ses } = await sb.auth.getSession();
     if (!ses || !ses.session) { gagal(barcode, 'Sesi login habis, login ulang'); $('app').hidden = true; $('loginCard').hidden = false; return; }
     if (!manual && !gpsSegar()) { const g = await gpsSekarang(); if (!g) return gagal(barcode, gpsPesan || 'Aktifkan GPS dulu — scan tanpa lokasi tidak diterima'); }
+    if (rtMode) return await kirimRetur(barcode, operatorId, manual);
     if (STEPS[step].key === 'DOORING_IN' && !normNp($('nopol').value)) return gagal(barcode, 'Isi NOPOL armada dooring dulu — dipakai untuk foto tiba per armada');
     if (modeSJ()) return await kirimSJ(barcode, operatorId, manual);
     if (s.key === 'SCAN_OUT_TRUCK') return await kirimTruk(barcode, operatorId, manual);
@@ -1131,6 +1161,155 @@ async function kirimSJ(raw, operatorId, manual) {
   if (s.key === 'SCAN_IN_BATAM') ftTambah(r.no_lt, r.tujuan, true);
   kurangNanti();
 }
+
+// ============================================================
+// MODE RETURN: Lingga/Singkep -> Singkep -> kapal -> Tungkal -> fuso -> Kosambi DC
+// Data terpisah (tabel retur_*). Tidak menyentuh scan barang kirim.
+// ============================================================
+const RT_STEPS = [
+  { key: 'TERIMA', label: 'Terima Return', info: 'scan QR SJ return, lalu scan tiap TO + foto SJ' },
+  { key: 'TIBA_SINGKEP', label: 'Tiba Singkep', info: 'khusus return dari Lingga' },
+  { key: 'SAILING', label: 'Sailing', info: 'Singkep → Kuala Tungkal' },
+  { key: 'TIBA_TUNGKAL', label: 'Tiba Tungkal', info: 'turun kapal di Tungkal' },
+  { key: 'TRUCKING', label: 'Naik Fuso', info: 'ikut fuso arah Jakarta' },
+  { key: 'TIBA_JKT', label: 'Tiba Kosambi', info: 'pilih armada → 1 foto' }
+];
+const RT_TUGAS = { ADMIN: null, SEMUA: null, DOORING_SKP: ['TERIMA', 'TIBA_SINGKEP', 'SAILING'], DOORING_LNG: ['TERIMA'], TRANSIT_KEPRI: ['TIBA_TUNGKAL', 'TRUCKING'] };
+const rtBoleh = k => !!me && (me.tugas in RT_TUGAS) && (RT_TUGAS[me.tugas] === null || RT_TUGAS[me.tugas].includes(k));
+let rtMode = LS.get('rtMode') === '1', rtStep = LS.get('rtStep') || '', rtLt = LS.get('rtLt') || '', rtArm = [], rtArmPilih = null;
+function rtOrigin() { if (me && me.tugas === 'DOORING_LNG') return 'LINGGA'; if (me && me.tugas === 'DOORING_SKP') return 'SINGKEP'; return $('rtOrigin').value || 'SINGKEP'; }
+function setRtMode(v) { rtMode = !!v; LS.set('rtMode', rtMode ? '1' : ''); if (camOn) stopCamera(); renderSteps(); }
+function setRtStep(k) { if (!rtBoleh(k)) return; rtStep = k; LS.set('rtStep', k); renderRt(); }
+function renderRt() {
+  const bisa = !!me && (me.tugas in RT_TUGAS);
+  $('rtModeCard').hidden = !bisa;
+  if (!bisa) rtMode = false;
+  $('mdKirim').className = rtMode ? '' : 'on'; $('mdRetur').className = rtMode ? 'on' : '';
+  $('rtCard').hidden = !rtMode;
+  if (!rtMode) { $('msCard').hidden = false; return; }
+  if (!rtStep || !rtBoleh(rtStep)) rtStep = (RT_STEPS.find(x => rtBoleh(x.key)) || RT_STEPS[0]).key;
+  // sembunyikan semua kartu alur kirim
+  ['msCard', 'tripCard', 'trCard', 'kpCard', 'modeCard', 'hubCard', 'ftCard', 'lmCard', 'kurCard', 'lapCard'].forEach(id => { if ($(id)) $(id).hidden = true; });
+  ['driverWrap', 'nopolWrap', 'slotWrap', 'truckWrap', 'kapalWrap', 'drvWrap'].forEach(id => { if ($(id)) $(id).hidden = true; });
+  const st = RT_STEPS.find(x => x.key === rtStep);
+  $('rtGrid').innerHTML = RT_STEPS.map((x, i) => rtBoleh(x.key) ? `<button class="${x.key === rtStep ? 'on' : ''}" onclick="setRtStep('${x.key}')"><i>${i + 1}</i>${x.label}</button>` : '').join('');
+  $('rtInfo').textContent = st.info;
+  $('stepLabel').textContent = 'RETURN · ' + st.label.toUpperCase();
+  $('rtOriginWrap').hidden = !(rtStep === 'TERIMA' && me && (me.tugas === 'ADMIN' || me.tugas === 'SEMUA'));
+  $('rtOrigin').value = LS.get('rtOrigin') || 'SINGKEP';
+  $('rtKapalWrap').hidden = rtStep !== 'SAILING';
+  $('rtNopolWrap').hidden = rtStep !== 'TRUCKING';
+  $('rtFotoSjBtn').hidden = !(rtStep === 'TERIMA' && rtLt);
+  const tiba = rtStep === 'TIBA_JKT';
+  $('camCard').hidden = tiba; if (tiba && camOn) stopCamera();
+  $('rtTibaBox').hidden = !tiba;
+  $('rtLtBox').hidden = tiba;
+  $('rtLtBox').innerHTML = rtStep === 'TERIMA'
+    ? (rtLt ? `LT return aktif: <b>${esc(rtLt)}</b> · origin ${esc(rtOrigin())}<br>Scan tiap TO di SJ ini. Ganti SJ = scan QR SJ lain.` : `Origin <b>${esc(rtOrigin())}</b>. <b>Scan QR SJ return</b> (LT1…) dulu, lalu scan tiap TO.`)
+    : 'Scan QR SJ return (semua TO sekaligus) atau scan per TO.';
+  if (tiba && sb) rtMuatArmada();
+}
+function rtHub() { return rtStep === 'TERIMA' ? rtOrigin() : (['TIBA_SINGKEP', 'SAILING'].includes(rtStep) ? 'SINGKEP' : (rtStep === 'TIBA_JKT' ? 'KOSAMBI DC' : 'TUNGKAL')); }
+function rtTampil(cls, code, html) { $('resCard').hidden = false; $('res').className = 'res ' + cls; $('res').innerHTML = `<b class="code">${esc(code)}</b>` + html; }
+async function kirimRetur(code, op, manual) {
+  const st = RT_STEPS.find(x => x.key === rtStep);
+  if (rtStep === 'TIBA_JKT') return gagal(code, 'Tahap Tiba Kosambi pakai foto, bukan scan');
+  const kapal = rtStep === 'SAILING' ? $('rtKapal').value.trim().toUpperCase() : null;
+  const nopol = rtStep === 'TRUCKING' ? normNp($('rtNopol').value) : null;
+  if (rtStep === 'SAILING' && !kapal) { $('rtKapal').focus(); return gagal(code, 'Isi nama kapal dulu'); }
+  if (rtStep === 'TRUCKING' && !nopol) { $('rtNopol').focus(); return gagal(code, 'Isi nopol fuso dulu'); }
+  const dev = (manual ? '[KETIK ADMIN] ' : '') + navigator.userAgent.substring(0, 50), lat = pos ? pos.latitude : null, lng = pos ? pos.longitude : null;
+  const isLt = /^LT[0-9A-Z]{6,}$/.test(code.replace(/\s/g, ''));
+  if (isLt && rtStep === 'TERIMA') {
+    const { data: r, error } = await sb.rpc('retur_buka_lt', { p_no_lt: code, p_origin: rtOrigin(), p_operator: op });
+    if (error) return gagal(code, error.message);
+    if (r.status === 'LT_KIRIM') return gagal(code, 'Ini LT barang KIRIM, bukan return. Cek mode scanner.');
+    if (r.status === 'BUKAN_LT') return gagal(code, 'Bukan nomor LT');
+    rtLt = r.no_lt; LS.set('rtLt', rtLt); beep(true); flash('ok');
+    rtTampil('ok', r.no_lt, `${r.status === 'BARU' ? '✓ LT return baru dibuat' : '✓ LT return dibuka'} · origin ${esc(r.origin)}<div style="margin-top:6px">${nf.format(r.jml_to)} TO terdaftar. Scan tiap TO sekarang.${r.foto_sj ? '' : ' <b>Jangan lupa foto SJ.</b>'}</div>`);
+    hist.unshift({ code: r.no_lt, lt: 'RETURN ' + r.origin, step: 'Terima · SJ', t: new Date() }); renderHist(); renderRt(); return;
+  }
+  if (isLt) {
+    const { data: r, error } = await sb.rpc('retur_scan_lt', { p_no_lt: code, p_tahap: rtStep, p_operator: op, p_hub: rtHub(), p_kapal: kapal, p_nopol: nopol, p_lat: lat, p_lng: lng, p_device: dev });
+    if (error) return gagal(code, error.message);
+    if (r.status === 'TIDAK_TERDAFTAR') return gagal(code, 'SJ return ini belum diterima di hub (tahap Terima)');
+    if (r.status === 'BUKAN_LINGGA') return gagal(code, 'Return dari ' + r.origin + ' tidak lewat tahap Tiba Singkep', 'warn');
+    if (r.status === 'BELUM_TAHAP') return rtAlarm(code, r.no_lt, r.label, r.tahan);
+    const sudah = r.status === 'SUDAH'; beep(!sudah); flash(sudah ? 'err' : 'ok');
+    rtTampil(sudah ? 'warn' : 'ok', r.no_lt, `${sudah ? '⚠ Sudah discan di tahap ini' : '✓ Return · ' + esc(st.label)}<div style="margin-top:6px">${nf.format(r.baru)} TO baru dicatat · ${nf.format(r.sudah)} sudah · total ${nf.format(r.total)} TO</div>${r.tahan ? `<div style="margin-top:6px">⛔ ${nf.format(r.tahan)} TO ditahan — belum ${esc(r.label)}</div>` : ''}`);
+    hist.unshift({ code: r.no_lt, lt: 'RETURN · ' + r.total + ' TO', step: st.label + ' · SJ', t: new Date() }); renderHist(); return;
+  }
+  const { data: r, error } = await sb.rpc('retur_scan_to', { p_barcode: code, p_tahap: rtStep, p_operator: op, p_no_lt: rtStep === 'TERIMA' ? rtLt : null,
+    p_hub: rtHub(), p_kapal: kapal, p_nopol: nopol, p_lat: lat, p_lng: lng, p_device: dev });
+  if (error) return gagal(code, error.message);
+  const pesan = { PILIH_LT: 'Scan QR SJ return dulu, baru scan TO', TO_KIRIM: 'Ini TO barang KIRIM, bukan return. Pisahkan!', TIDAK_TERDAFTAR: 'TO ini belum diterima sebagai return di hub',
+    SUDAH_LEWAT: 'TO ini sudah lewat tahap ini', BUKAN_LINGGA: 'Return dari Singkep tidak lewat tahap Tiba Singkep' };
+  if (r.status === 'LT_LAIN') return gagal(code, 'TO ini sudah terdaftar di SJ return lain: ' + r.no_lt);
+  if (pesan[r.status]) return gagal(code, pesan[r.status], r.status === 'SUDAH_LEWAT' || r.status === 'BUKAN_LINGGA' ? 'warn' : 'bad');
+  if (r.status === 'BELUM_TAHAP') return rtAlarm(code, r.no_lt, r.label);
+  const sudah = r.status === 'SUDAH'; beep(!sudah); flash(sudah ? 'err' : 'ok');
+  const pct = r.total ? Math.round(r.terscan / r.total * 100) : 0;
+  rtTampil(sudah ? 'warn' : 'ok', code, `${sudah ? '⚠ Sudah discan di tahap ini' : '✓ Return · ' + esc(st.label)}<div style="margin-top:6px"><b>${esc(r.no_lt)}</b> · ${esc(r.origin || '')}</div>
+    <div><b>${nf.format(r.terscan)}/${nf.format(r.total)} TO</b> ${rtStep === 'TERIMA' ? 'terdaftar & diterima' : 'sudah ' + esc(st.label.toLowerCase())}</div><div class="bar"><i style="width:${pct}%"></i></div>`);
+  hist.unshift({ code: code, lt: r.no_lt + ' · RETURN', step: st.label, t: new Date() }); renderHist();
+}
+function rtAlarm(code, noLt, label, jml) {
+  beep(false); flash('err');
+  rtTampil('bad', code, `⛔ <b>BELUM ${esc(String(label || '').toUpperCase())}</b>${jml ? ' · ' + nf.format(jml) + ' TO' : ''}<div style="margin-top:6px">${noLt ? esc(noLt) + ' · ' : ''}Karung return ini belum lewat tahap <b>${esc(label)}</b>. Pisahkan & hubungi admin.</div>`);
+  toast('Return belum ' + label, 'err');
+}
+let rtFotoJenis = '';
+function rtFotoSj() { if (!rtLt) return toast('Scan QR SJ return dulu', 'err'); rtFotoJenis = 'SJ'; $('rtFile').click(); }
+async function rtMuatArmada() {
+  try { const { data, error } = await sb.rpc('retur_armada'); if (error) throw error; rtArm = data || []; } catch (e) { rtArm = []; }
+  const el = $('rtArmada'), cur = el.value;
+  el.innerHTML = '<option value="">— pilih armada —</option>' + rtArm.map((a, i) => `<option value="${i}">${esc(a.nopol === '-' ? 'Tanpa nopol' : a.nopol)} · ${a.lts.length} LT · ${a.to} TO</option>`).join('');
+  if ([...el.options].some(o => o.value === cur)) el.value = cur;
+  rtPilihArmada();
+}
+function rtPilihArmada() {
+  const a = rtArm[+$('rtArmada').value]; rtArmPilih = $('rtArmada').value === '' ? null : a;
+  $('rtTibaList').innerHTML = rtArmPilih ? rtArmPilih.lts.map(lt => `<label class="kur" style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><input type="checkbox" class="rtCek" value="${esc(lt)}" checked style="width:22px;height:22px"><b>${esc(lt)}</b></label>`).join('')
+    : `<small>${rtArm.length ? 'Pilih armada fuso yang tiba.' : 'Belum ada return yang naik fuso.'}</small>`;
+}
+function rtFotoTiba() {
+  const lts = [...document.querySelectorAll('.rtCek:checked')].map(x => x.value);
+  if (!rtArmPilih || !lts.length) return toast('Pilih armada & LT dulu', 'err');
+  rtFotoJenis = 'TIBA'; $('rtFile').click();
+}
+async function rtKirimFoto(file) {
+  if (!file) return;
+  const op = $('operatorId').value.trim().toUpperCase(); if (!op) return toast('Isi Operator ID dulu', 'err');
+  const tibaMode = rtFotoJenis === 'TIBA';
+  const lts = tibaMode ? [...document.querySelectorAll('.rtCek:checked')].map(x => x.value) : [rtLt];
+  const nopol = tibaMode && rtArmPilih && rtArmPilih.nopol !== '-' ? rtArmPilih.nopol : '';
+  toast('Menyiapkan foto…');
+  try {
+    const g = gpsSegar() || await gpsSekarang(true);
+    if (!g) throw new Error(gpsPesan || 'Aktifkan GPS dulu');
+    const { data: jamS } = await sb.rpc('retur_jam'); const jam = new Date(jamS || Date.now());
+    const kode = kodeFoto(), alamat = await alamatDari(g);
+    const tag = tibaMode ? 'DHS RETURN TIBA KOSAMBI' : 'DHS RETURN TERIMA ' + rtOrigin();
+    const blob = await capFoto(file, { tag: tag, jam: jam, alamat: alamat, lts: lts, op: op, nama: me && me.nama, g: g, kode: kode, nopol: nopol });
+    if (!blob) throw new Error('Foto tidak bisa dibaca');
+    const path = 'retur/' + tglLokal(jam) + '/' + (lts.length === 1 ? lts[0] : 'MASAL') + '/' + (tibaMode ? 'TIBA-' : 'SJ-') + jam.getTime() + '-' + kode + '.jpg';
+    const { error: e2 } = await sb.storage.from('foto-tiba').upload(path, blob, { contentType: 'image/jpeg' }); if (e2) throw e2;
+    if (tibaMode) {
+      const { data: r, error } = await sb.rpc('retur_tiba', { p_lts: lts, p_path: path, p_operator: op, p_nopol: nopol, p_lat: g.latitude, p_lng: g.longitude, p_device: navigator.userAgent.substring(0, 80) });
+      if (error) throw error;
+      rtTampil(r.tahan ? 'warn' : 'ok', '📷 TIBA KOSAMBI', ` · ${lts.length} LT · ${nf.format(r.to)} TO tercatat tiba${r.tahan ? `<div>⛔ ${nf.format(r.tahan)} TO belum naik fuso, tidak dicatat</div>` : ''}`);
+      hist.unshift({ code: '📷 TIBA KOSAMBI · ' + lts.length + ' LT', lt: lts.join(', '), step: 'Return · Tiba Kosambi', t: new Date() });
+      rtMuatArmada();
+    } else {
+      const { error } = await sb.rpc('retur_simpan_foto_sj', { p_no_lt: rtLt, p_path: path }); if (error) throw error;
+      rtTampil('ok', rtLt, ' · ✓ Foto SJ return tersimpan');
+      hist.unshift({ code: '📷 FOTO SJ', lt: rtLt, step: 'Return · Terima', t: new Date() });
+    }
+    renderHist(); beep(true);
+    $('rtThumbs').insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(blob)}" title="${esc(lts.join(', '))}">`);
+  } catch (e) { beep(false); toast('Foto gagal: ' + (e.message || e), 'err'); }
+}
+window.addEventListener('DOMContentLoaded', () => { try { $('rtFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; rtKirimFoto(f); }; } catch (e) {} });
 
 // ============================================================
 // KUNCI ESTAFET: karung belum discan di tahap sebelumnya -> ditolak, admin bisa beri izin lewat
